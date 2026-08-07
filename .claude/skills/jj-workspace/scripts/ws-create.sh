@@ -63,34 +63,23 @@ case "$path" in
   "$root" | "$root"/*) die "refusing to nest a workspace inside the repo ($path); use a sibling directory" ;;
 esac
 
-# Standing on an empty merge — the state ws-merge.sh leaves behind, so the state you are in
-# right after integrating anything — makes the default base `@-` mean BOTH of that merge's
-# parents, and every workspace created from here would otherwise fail on the ambiguity. Neither
-# parent is the answer: basing on one drops the other side of the join from the new stack's
-# history. The merge is the answer, and sealing it is what makes it nameable — `jj new` leaves
-# it behind as a real commit and costs nothing, since the tree is identical and `@-` is then
-# exactly the tip we wanted. It also restores the "tip @ is empty" shape everything else here
-# assumes. Do it before resolving, so the resolution below sees the fixed graph.
-if [ "$base" = '@-' ] && has '@ & merges() & empty()'; then
+# The default base `@-` is ambiguous when @ is an empty merge (see is_empty_merge in _common.sh
+# for why, and for how you end up there). Sealing is what makes the tip nameable again: `jj new`
+# leaves the merge behind as a real commit, the tree is identical, and `@-` is then exactly the
+# commit we wanted. It also restores the "tip @ is empty" shape the rest of this file assumes.
+# Before resolving, so the resolution below sees the fixed graph.
+if [ "$base" = '@-' ] && is_empty_merge '@'; then
   warn "@ is an empty merge, so '@-' would mean both of its parents; sealing it into a commit first (undo with \`jj undo\`)"
   run_cmd jj new
 fi
 
-# Resolve the base and ask whether it's empty in one query. A revset matching 0 or 2+ commits
-# would make `jj workspace add` create the directory and *then* fail about something else.
-resolved=$(jjq "$base" 'change_id.shortest() ++ " " ++ if(empty,"empty","nonempty") ++ "\n"') ||
-  die "could not resolve base revision: $base"
-# `${resolved//...}` would spell out the internal "<id> empty|nonempty" pairs, which reads as
-# noise; the ids on their own are what you'd take back to `jj log`.
-[ -n "$resolved" ] && [[ $resolved != *$'\n'* ]] || {
-  ids=''
-  while IFS= read -r line; do [ -z "$line" ] || ids="${ids:+$ids }${line%% *}"; done <<<"$resolved"
-  die "base revision '$base' must resolve to exactly one commit, got: ${ids:-nothing}"
-}
-base_id="${resolved%% *}"
+# `one()` rather than a hand-rolled resolve: a revset matching 0 or 2+ commits would otherwise
+# make `jj workspace add` create the directory and *then* fail about something else, and one()
+# additionally re-runs jj to distinguish "no such revision" from "prefix is ambiguous".
+base_id=$(one "$base")
 
 # Two things worth saying out loud rather than silently baking in:
-if [ "${resolved##* }" = 'empty' ]; then
+if has "$base_id & empty()"; then
   warn "base $base is an empty commit — check 'jj log' that this is the base you meant"
 fi
 if has '@ & ~empty()'; then
@@ -115,6 +104,7 @@ printf 'stack root:  %s\n' "$stack_root"
 # Detect, suggest, do NOT run: the right command is project-specific and may need a flag.
 printf '\ndependencies (NOT installed — ignored files are not copied):\n'
 found=''
+root_install=''
 while IFS= read -r lock; do
   case "${lock##*/}" in
     pnpm-lock.yaml) cmd='pnpm install' ;;
@@ -125,6 +115,9 @@ while IFS= read -r lock; do
   esac
   printf '  %s -> (cd %s; %s)\n' "$lock" "${lock%/*}" "$cmd"
   found=1
+  # Only a lockfile at the workspace root can be folded into the one-liner below; a subproject
+  # one would need its own cd and back again, which is worse than leaving it listed here.
+  [ "${lock%/*}" != "$path" ] || [ -n "$root_install" ] || root_install="$cmd"
   # Nothing ignored is materialized yet, so node_modules/target/.venv cannot exist — .jj is
   # the only directory here big enough to be worth pruning.
 done < <(find "$path" -maxdepth 3 -name .jj -prune -o \
@@ -132,8 +125,33 @@ done < <(find "$path" -maxdepth 3 -name .jj -prune -o \
 [ -n "$found" ] ||
   printf '  no pnpm/uv/cargo/go lockfile found — check the project'\''s own setup steps\n'
 
-printf '\nwork in it by prefixing every command (the shell cwd resets between tool calls):\n'
+# THE intended next step. A session started in the workspace has it as its own working directory,
+# so `cd` sticks and nothing needs prefixing — the equivalent of `claude --worktree`. Driving the
+# workspace from the session that created it cannot get there: Claude resets the shell cwd after
+# every command unless the directory is in the session's allowed set, and a workspace is created
+# as a SIBLING of the repo, i.e. outside it. `/add-dir` fixes that but has to be typed by the
+# user, and nothing in a skill can call it (no SlashCommand tool; a subprocess can't reach the
+# in-memory set; command hooks can't emit permission updates). So: new session.
+printf '\nstart a session in it — this is how the workspace is meant to be driven:\n'
+if [ -n "$root_install" ]; then
+  printf '  cd %s; %s; claude\n' "$path" "$root_install"
+else
+  printf '  cd %s; claude\n' "$path"
+fi
+printf '  # that session has the workspace as its cwd, so no command needs a cd prefix\n'
+
+# The fallback, deliberately second: it works, it is just worse. Kept because the user may want
+# a small change made from here rather than a whole session moved.
+printf '\nor drive it from THIS session, prefixing every command (cwd is reset between calls,\n'
+printf 'because the workspace is outside this session'\''s allowed directories):\n'
 printf '  cd %s; jj st\n' "$path"
+
+# Said here as well as in SKILL.md because this is the output in front of you when work actually
+# starts. jj auto-snapshots @, so there is no staging, no dirty tree, and nothing that ever fails
+# because you forgot — a whole task piles into one nameless change and everything keeps working.
+# The only fix afterwards is `jj split`, which is strictly more work than having committed twice.
+printf '\ncommit after each logical change — jj never nags, @ just silently grows:\n'
+printf "  cd %s; jj commit -m 'area: what changed'\n" "$path"
 # Integrating is the user's call, so print the command rather than implying it's a step to take
 # once the work looks done. The name is what identifies the stack (ws-merge.sh derives the root
 # from it), and a merge commit lands as the *integration* workspace's @, so the line runs from
