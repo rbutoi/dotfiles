@@ -4,9 +4,10 @@
   // models starve the OS. Switch per session with /models or `-m llama-cpp/<key>`.
   "model": "llama-cpp/gpt-oss-20b",
   "providers": {
-    "mac-studio-lmstudio": {
-      "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "http://192.168.1.80:1234/v1" }
+    // LM Studio on the Mac Studio. opencode discovers its models itself (the built-in
+    // `lmstudio` provider reads /api/v1/models), so only the address is set.
+    "lmstudio": {
+      "settings": { "baseURL": "http://radus-mac-studio.local:1234/v1" }
     },
 
     // Local llama.cpp router (the Llama app, `--models-max 1`), for when on the go. Only models
