@@ -71,6 +71,9 @@ Everything else is checked by hand with the tools mise already installs:
   the task is explicitly about it; don't sweep it into unrelated refactors.
 - `.local/bin/` is where new tooling goes (macOS-era, `#!/usr/bin/env -S uv run --script`).
   `bin/` is the older Linux script collection, on `$PATH` via `~/bin`.
+- `benchmarks/` holds one-off measurement studies (script, results JSON, write-up), not
+  everyday tooling, so nothing there goes on `$PATH`; scripts are run by path. It is in
+  `.dotignore` so `dot` never links it into `$HOME`.
 
 ## Conventions that matter
 
