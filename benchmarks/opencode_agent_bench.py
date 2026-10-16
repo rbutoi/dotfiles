@@ -51,6 +51,17 @@ default context unless told otherwise, so the bench unloads whatever is resident
 each model explicitly at `--lm-ctx` through LM Studio's REST API, keeping runs comparable
 and the memory footprint known.
 
+Storage speed
+-------------
+Models can live on different volumes (fast internal, slower external), which changes how
+long a load takes but not how fast the loaded model runs. So each model's record carries
+`storage`: the volume its files are on and the uncached sequential read speed of that
+volume, measured once per volume per sweep by reading up to 1 GiB of a real model file with
+the OS cache bypassed (`F_NOCACHE`), which would otherwise report RAM speed. Nothing is
+written to the drive. LM Studio does not report where a model lives, so its volume is the
+one holding its models folder; that assumes the whole pool sits on one tier.
+`--storage-only` prints the speeds and exits, for checking a cable or port by itself.
+
 Memory safeguards
 -----------------
 Loading a model too big for the machine does not fail, it swaps until the display
@@ -90,6 +101,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import urlparse
+
+# Runs on the machine that holds the models, possibly under the system python: 3.9-compatible.
+READ_TEST = """
+import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDONLY)
+fcntl.fcntl(fd, 48, 1)  # F_NOCACHE: measure the device, not the page cache
+t = time.time(); n = 0
+while n < 1 << 30:
+    b = os.read(fd, 1 << 22)
+    if not b:
+        break
+    n += len(b)
+print(n / 1048576 / (time.time() - t))
+"""
+LMSTUDIO_MODELS_DIR = (
+    "import json, os; print(json.load(open(os.path.expanduser('~/.lmstudio/settings.json')))['downloadsFolder'])")
 
 HERE = Path(__file__).parent
 CONFIG = Path.home() / ".config/opencode/opencode.jsonc"
@@ -146,6 +173,23 @@ class Target:
         paths = [args[i + 1] for i, a in enumerate(args)
                  if a in ("--model", "--model-draft", "--mmproj", "--spec-draft-model")]
         return sum(int(s) for s in self.sh(["stat", "-L", "-f", "%z", *paths]).split()) / 1e9
+
+    def model_file(self, sid: str) -> str:
+        """A large file that stands for where `sid` is stored, to read-test."""
+        if self.kind == "lmstudio":
+            folder = self.sh(["python3", "-c", LMSTUDIO_MODELS_DIR]).strip()
+            found = self.sh(["find", "-L", folder, "-type", "f", "-size", "+1G"]).splitlines()
+            if not found:
+                raise RuntimeError(f"no file over 1 GiB under {folder}")
+            return found[0]
+        with urllib.request.urlopen(f"{self.router}/v1/models", timeout=10) as r:
+            args = next(m for m in json.load(r)["data"] if m["id"] == sid)["status"]["args"]
+        return args[args.index("--model") + 1]
+
+    def read_speed(self, path: str) -> dict:
+        """The volume `path` lives on and its uncached sequential read speed in MB/s."""
+        volume = self.sh(["df", "-P", path]).splitlines()[-1].split(None, 5)[-1]
+        return {"volume": volume, "read_mb_s": round(float(self.sh(["python3", "-c", READ_TEST, path])))}
 
     def _lmstudio_models(self) -> list[dict]:
         with urllib.request.urlopen(f"{self.router}/api/v1/models", timeout=10) as r:
@@ -395,6 +439,8 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=HERE / "opencode-agent-bench.json")
     ap.add_argument("--skip-done", action="store_true",
                     help="skip (provider, model, task) results already recorded; a failed load does not count")
+    ap.add_argument("--storage-only", action="store_true",
+                    help="measure each model's storage read speed, print it, and exit without benchmarking")
     ap.add_argument("--lm-ctx", type=int, default=65536,
                     help="context length to load LM Studio models with (default: %(default)s)")
     ap.add_argument("--max-gb", type=float,
@@ -422,11 +468,27 @@ def main() -> None:
     def save() -> None:
         a.out.write_text(json.dumps(results, indent=1))
 
+    speeds: dict[str, dict] = {}  # volume -> read speed, measured once per volume per run
+
+    def storage_of(sid: str) -> dict:
+        try:
+            f = t.model_file(sid)
+            vol = t.sh(["df", "-P", f]).splitlines()[-1].split(None, 5)[-1]
+            if vol not in speeds:
+                speeds[vol] = t.read_speed(f)
+            return speeds[vol]
+        except Exception as e:  # a failed measurement must not stop the benchmark
+            return {"error": str(e)}
+
     for key in a.models:
         todo = [n for n in a.tasks if not (a.skip_done and (a.provider, key, n) in done)]
-        if not todo:
+        if not todo and not a.storage_only:
             continue
         sid = models.get(key, {}).get("modelID", key)
+        storage = storage_of(sid)
+        if a.storage_only:
+            print(f"{key:40s} {storage}")
+            continue
         try:
             if max_gb and (gb := t.weights_gb(sid)) > max_gb:
                 print(f"{key}: skipped, {gb:.1f} GB of weights exceeds --max-gb {max_gb:g}", file=sys.stderr)
@@ -438,10 +500,12 @@ def main() -> None:
                          "error": f"load: {e}"} for n in todo]
             save()
             continue
-        print(f"{key}: loaded in {load_s:.0f}s", flush=True)
+        where = f" from {storage['volume']} ({storage['read_mb_s']} MB/s)" if "read_mb_s" in storage else ""
+        print(f"{key}: loaded in {load_s:.0f}s{where}", flush=True)
         for n in todo:
             rec = run_task(t, key, n, a.timeout)
             rec["load_s"] = round(load_s, 1)
+            rec["storage"] = storage
             if t.kind == "lmstudio":
                 rec["ctx"] = a.lm_ctx
             results.append(rec)
