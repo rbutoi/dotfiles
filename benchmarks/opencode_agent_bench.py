@@ -43,6 +43,14 @@ Which machine
 the ssh host that runs it, come from that provider's `baseURL`, so there is nothing to
 keep in sync: a loopback URL is this machine, anything else is reached over ssh.
 
+Two engines are driven. A llama.cpp router (any provider) takes its context size from the
+Llama app's `ctx-size`, so the bench only asks it to load a model. LM Studio is the
+built-in `lmstudio` provider, whose models opencode discovers itself, so they need no
+`models` entry and the model key is the LM Studio model key. LM Studio loads at its own
+default context unless told otherwise, so the bench unloads whatever is resident and loads
+each model explicitly at `--lm-ctx` through LM Studio's REST API, keeping runs comparable
+and the memory footprint known.
+
 Memory safeguards
 -----------------
 Loading a model too big for the machine does not fail, it swaps until the display
@@ -98,6 +106,7 @@ class Target:
     provider: str
     router: str          # base URL without /v1
     host: str | None     # ssh name of the machine running it; None when it is this one
+    kind: str = "llama.cpp"   # or "lmstudio"
 
     def sh(self, cmd: list[str], check: bool = True) -> str:
         """Run a command on the machine that hosts the model server; return its stdout.
@@ -124,17 +133,48 @@ class Target:
     def weights_gb(self, sid: str) -> float:
         """On-disk size of everything the router would load for `sid` (model, draft, mmproj).
 
-        Loading is what exhausts memory, so this is checked before the load request.
+        Loading is what exhausts memory, so this is checked before the load request. The
+        Hugging Face cache stores each file as a symlink into a blob store, so `stat` must
+        follow it (`-L`): a link's own size is ~100 bytes, which made the guard read 0 GB
+        and wave through every model.
         """
+        if self.kind == "lmstudio":
+            return next(m for m in self._lmstudio_models() if m["key"] == sid)["size_bytes"] / 1e9
         with urllib.request.urlopen(f"{self.router}/v1/models", timeout=10) as r:
             models = json.load(r)["data"]
         args = next(m for m in models if m["id"] == sid)["status"]["args"]
         paths = [args[i + 1] for i, a in enumerate(args)
                  if a in ("--model", "--model-draft", "--mmproj", "--spec-draft-model")]
-        return sum(int(s) for s in self.sh(["stat", "-f", "%z", *paths]).split()) / 1e9
+        return sum(int(s) for s in self.sh(["stat", "-L", "-f", "%z", *paths]).split()) / 1e9
 
-    def load_model(self, sid: str) -> float:
-        """Force the router to load `sid`; return seconds. Raises on failure."""
+    def _lmstudio_models(self) -> list[dict]:
+        with urllib.request.urlopen(f"{self.router}/api/v1/models", timeout=10) as r:
+            return json.load(r)["models"]
+
+    def _lmstudio_post(self, route: str, body: dict) -> dict:
+        req = urllib.request.Request(f"{self.router}/api/v1/models/{route}", json.dumps(body).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=900) as r:
+            return json.load(r)
+
+    def unload_all(self) -> None:
+        """Unload every LM Studio model, so one model's weights never sit beside the next's."""
+        for m in self._lmstudio_models():
+            for inst in m.get("loaded_instances", []):
+                self._lmstudio_post("unload", {"instance_id": inst.get("id") or inst["identifier"]})
+
+    def load_model(self, sid: str, ctx: int) -> float:
+        """Load `sid`; return seconds. Raises on failure.
+
+        llama.cpp: the router loads on first request and takes the context from the Llama
+        app's `ctx-size`, so `ctx` is unused. LM Studio: unload everything, then load at
+        exactly `ctx`.
+        """
+        if self.kind == "lmstudio":
+            self.unload_all()
+            t = time.time()
+            self._lmstudio_post("load", {"model": sid, "context_length": ctx})
+            return time.time() - t
         body = json.dumps({"model": sid, "max_tokens": 1,
                            "messages": [{"role": "user", "content": "hi"}]}).encode()
         req = urllib.request.Request(f"{self.router}/v1/chat/completions", body,
@@ -151,6 +191,8 @@ class Target:
         SIGTERM and kept running. The `[l]` keeps the pattern from matching the remote
         shell that carries it as an argument, which would kill the ssh session instead.
         """
+        if self.kind == "lmstudio":
+            return self.unload_all()
         self.sh(["pkill", "-9", "-f", "[l]lama serve .*--alias"], check=False)
 
 
@@ -162,7 +204,9 @@ def load_config() -> dict:
 def target_for(cfg: dict, provider: str) -> Target:
     url = urlparse(cfg["providers"][provider]["settings"]["baseURL"])
     host = None if url.hostname in LOOPBACK else url.hostname
-    return Target(provider, f"{url.scheme}://{url.netloc}", host)
+    # `lmstudio` is opencode's built-in id for LM Studio; any other provider here is a llama.cpp router.
+    return Target(provider, f"{url.scheme}://{url.netloc}", host,
+                  "lmstudio" if provider == "lmstudio" else "llama.cpp")
 
 
 # --------------------------------------------------------------------------- processes
@@ -349,7 +393,10 @@ def main() -> None:
     ap.add_argument("--tasks", nargs="+", default=list(TASKS), choices=list(TASKS))
     ap.add_argument("--timeout", type=int, default=600, help="seconds per task")
     ap.add_argument("--out", type=Path, default=HERE / "opencode-agent-bench.json")
-    ap.add_argument("--skip-done", action="store_true")
+    ap.add_argument("--skip-done", action="store_true",
+                    help="skip (provider, model, task) results already recorded; a failed load does not count")
+    ap.add_argument("--lm-ctx", type=int, default=65536,
+                    help="context length to load LM Studio models with (default: %(default)s)")
     ap.add_argument("--max-gb", type=float,
                     help="refuse to load a model whose files exceed this; 0 = off "
                          "(default: 26 for a local router, off for a remote one)")
@@ -360,7 +407,8 @@ def main() -> None:
 
     cfg = load_config()
     t = target_for(cfg, a.provider)
-    models = cfg["providers"][a.provider]["models"]
+    # LM Studio's models are discovered by opencode, so the config may not list them: the key is the id.
+    models = cfg["providers"][a.provider].get("models", {})
     local = t.host is None
     max_gb = a.max_gb if a.max_gb is not None else (26.0 if local else 0)
     min_free = a.min_free_pct if a.min_free_pct is not None else (20 if local else 0)
@@ -368,7 +416,8 @@ def main() -> None:
         start_watchdog(t, min_free)
 
     results = json.loads(a.out.read_text()) if a.out.exists() else []
-    done = {(r.get("provider", LEGACY_PROVIDER), r["model"], r["task"]) for r in results}
+    done = {(r.get("provider", LEGACY_PROVIDER), r["model"], r["task"]) for r in results
+            if "error" not in r}  # a load failure is retried, not remembered
 
     def save() -> None:
         a.out.write_text(json.dumps(results, indent=1))
@@ -377,12 +426,12 @@ def main() -> None:
         todo = [n for n in a.tasks if not (a.skip_done and (a.provider, key, n) in done)]
         if not todo:
             continue
-        sid = models[key]["modelID"]
+        sid = models.get(key, {}).get("modelID", key)
         try:
             if max_gb and (gb := t.weights_gb(sid)) > max_gb:
                 print(f"{key}: skipped, {gb:.1f} GB of weights exceeds --max-gb {max_gb:g}", file=sys.stderr)
                 continue
-            load_s = t.load_model(sid)
+            load_s = t.load_model(sid, a.lm_ctx)
         except Exception as e:  # a model that will not even load is a result too
             print(f"{key}: LOAD FAILED: {e}", file=sys.stderr)
             results += [{"provider": a.provider, "model": key, "task": n, "ok": False,
@@ -393,6 +442,8 @@ def main() -> None:
         for n in todo:
             rec = run_task(t, key, n, a.timeout)
             rec["load_s"] = round(load_s, 1)
+            if t.kind == "lmstudio":
+                rec["ctx"] = a.lm_ctx
             results.append(rec)
             save()
             print(f"  {n:7s} {'PASS' if rec['ok'] else 'FAIL'} {rec['wall_s']:6.0f}s"
