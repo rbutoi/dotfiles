@@ -1,0 +1,3 @@
+how to use k8s RBAC groups to allow people to run pre-defined k8s jobs but not arbitrary ones?
+
+could you use an Istio AuthorizationPolicy on the k8s api server itself to achieve this? should you?

@@ -16,3 +16,7 @@ CLAUDE\.md
 
 # macOS system file
 \.DS_Store
+
+# Benchmark results and write-ups live in the repo for reference only; paths here mirror
+# $HOME, so without this `dot` would link ~/benchmarks.
+benchmarks
