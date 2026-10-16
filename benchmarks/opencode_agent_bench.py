@@ -28,77 +28,190 @@ Method notes:
     task time. The router runs `--models-max 1`, so switching models evicts the last.
   - Every run is `--standalone --auto` in its own temp dir: no shared background
     service state, no permission prompts, and nothing outside the dir is touched.
+  - The model can edit every file in its dir, tests included, so the harness owns a
+    copy of each test (`Task.judge`) and writes it back over whatever is on disk just
+    before the check. Otherwise deleting an assert would score as a pass.
   - A task that exceeds the timeout counts as a failure; the wall time is still kept.
+    opencode runs in its own process group so a timeout, or the watchdog, also stops
+    the tools it spawned rather than orphaning them into a deleted temp dir.
   - One attempt per (model, task) at the server's default sampling. This is a smoke
     ranking, not a statistically powered benchmark: treat a one-task difference as noise.
 
+Which machine
+-------------
+`--provider` names a provider in ~/.config/opencode/opencode.jsonc. The router URL, and
+the ssh host that runs it, come from that provider's `baseURL`, so there is nothing to
+keep in sync: a loopback URL is this machine, anything else is reached over ssh.
+
+Memory safeguards
+-----------------
+Loading a model too big for the machine does not fail, it swaps until the display
+freezes (a ~30 GB Q8 model on a 48 GB laptop did). Two safeguards, both for a local
+router only by default, because a remote server nobody sits at may struggle:
+
+  --max-gb       refuse to load a model whose files exceed this (default 26; 0 = off)
+  --min-free-pct watchdog: SIGKILL the model server and abort below this system-wide
+                 free-memory percentage (default 20; 0 = off)
+
+Both can be set explicitly for a remote host too; they then run over ssh.
+
 Usage
 -----
-    opencode_agent_bench.py --models qwen3.8-27b gemma-4-31b      # opencode model keys
+    opencode_agent_bench.py --models gpt-oss-20b qwen3.6-35b-a3b
+    opencode_agent_bench.py --provider mac-studio-llama --models qwen3.8-27b gemma-4-31b
     opencode_agent_bench.py --models ... --tasks bugfix debug --timeout 600
 Results are appended to the JSON file given by --out, one record per run, so an
-interrupted sweep can be resumed with --skip-done.
+interrupted sweep can be resumed with --skip-done. A model refused by the size guard is
+not recorded, so raising the limit and rerunning picks it up.
 """
 
 import argparse
 import json
 import os
 import re
+import shlex
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
+from urllib.parse import urlparse
 
-PROVIDER = "llama-cpp"
-ROUTER = "http://127.0.0.1:9931"
 HERE = Path(__file__).parent
 CONFIG = Path.home() / ".config/opencode/opencode.jsonc"
+# Records written before the `provider` field existed all came from the local router.
+LEGACY_PROVIDER = "llama-cpp"
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 
 
-def server_id(key: str) -> str:
-    """opencode model key -> the router's real model id, read from the user's config."""
-    text = re.sub(r"^\s*//.*$", "", CONFIG.read_text(), flags=re.M)
-    cfg = json.loads(text)
-    return cfg["providers"][PROVIDER]["models"][key]["modelID"]
+# --------------------------------------------------------------------------- target
+
+@dataclass(frozen=True)
+class Target:
+    """The llama.cpp router a provider points at, and the machine that runs it."""
+    provider: str
+    router: str          # base URL without /v1
+    host: str | None     # ssh name of the machine running it; None when it is this one
+
+    def sh(self, cmd: list[str], check: bool = True) -> str:
+        """Run a command on the machine that hosts the model server; return its stdout.
+
+        The size guard and the memory watchdog must look at the machine that loads the
+        model, not the one running opencode. Raises on a failed command, because the
+        callers are safeguards: an unreadable memory figure must not read as "all fine".
+        """
+        if self.host:
+            cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", self.host,
+                   shlex.join(cmd)]
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        if check and p.returncode:
+            raise RuntimeError(f"{shlex.join(cmd)} exited {p.returncode}: {p.stderr.strip()}")
+        return p.stdout
+
+    def free_pct(self) -> int:
+        out = self.sh(["memory_pressure"])
+        m = re.search(r"free percentage:\s*(\d+)%", out)
+        if not m:
+            raise RuntimeError(f"cannot parse memory_pressure output: {out[:200]!r}")
+        return int(m.group(1))
+
+    def weights_gb(self, sid: str) -> float:
+        """On-disk size of everything the router would load for `sid` (model, draft, mmproj).
+
+        Loading is what exhausts memory, so this is checked before the load request.
+        """
+        with urllib.request.urlopen(f"{self.router}/v1/models", timeout=10) as r:
+            models = json.load(r)["data"]
+        args = next(m for m in models if m["id"] == sid)["status"]["args"]
+        paths = [args[i + 1] for i, a in enumerate(args)
+                 if a in ("--model", "--model-draft", "--mmproj", "--spec-draft-model")]
+        return sum(int(s) for s in self.sh(["stat", "-f", "%z", *paths]).split()) / 1e9
+
+    def load_model(self, sid: str) -> float:
+        """Force the router to load `sid`; return seconds. Raises on failure."""
+        body = json.dumps({"model": sid, "max_tokens": 1,
+                           "messages": [{"role": "user", "content": "hi"}]}).encode()
+        req = urllib.request.Request(f"{self.router}/v1/chat/completions", body,
+                                     {"Content-Type": "application/json"})
+        t = time.time()
+        urllib.request.urlopen(req, timeout=900).read()
+        return time.time() - t
+
+    def kill_models(self) -> None:
+        """SIGKILL every model instance, leaving the router up.
+
+        The router spawns each instance with `--alias`; it does not carry that flag
+        itself. SIGKILL, not SIGTERM: an instance still mapping its weights ignored
+        SIGTERM and kept running. The `[l]` keeps the pattern from matching the remote
+        shell that carries it as an argument, which would kill the ssh session instead.
+        """
+        self.sh(["pkill", "-9", "-f", "[l]lama serve .*--alias"], check=False)
 
 
-def weights_gb(sid: str) -> float:
-    """On-disk size of everything the router would load for `sid` (model, draft, mmproj).
-
-    Loading is what exhausts memory, so this is checked before the load request. On a
-    48 GB unified-memory Mac a ~30 GB Q8 model plus draft, projector and KV cache starved
-    the OS badly enough to freeze the display; the default limit below keeps clear of that.
-    """
-    with urllib.request.urlopen(f"{ROUTER}/v1/models", timeout=10) as r:
-        models = json.load(r)["data"]
-    args = next(m for m in models if m["id"] == sid)["status"]["args"]
-    paths = [args[i + 1] for i, a in enumerate(args)
-             if a in ("--model", "--model-draft", "--mmproj", "--spec-draft-model")]
-    return sum(Path(p).stat().st_size for p in paths) / 1e9
+def load_config() -> dict:
+    # opencode's config is JSONC; whole-line comments are the only kind this file uses.
+    return json.loads(re.sub(r"^\s*//.*$", "", CONFIG.read_text(), flags=re.M))
 
 
-def free_pct() -> int:
-    out = subprocess.run(["memory_pressure"], capture_output=True, text=True).stdout
-    m = re.search(r"free percentage:\s*(\d+)%", out)
-    return int(m.group(1)) if m else 100
+def target_for(cfg: dict, provider: str) -> Target:
+    url = urlparse(cfg["providers"][provider]["settings"]["baseURL"])
+    host = None if url.hostname in LOOPBACK else url.hostname
+    return Target(provider, f"{url.scheme}://{url.netloc}", host)
 
 
-def start_watchdog(floor: int) -> None:
+# --------------------------------------------------------------------------- processes
+
+_running: set[subprocess.Popen] = set()
+
+
+def kill_running() -> None:
+    for p in list(_running):
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def run(cmd: list[str], cwd: Path, timeout: int) -> tuple[int | None, str]:
+    """Run `cmd` in its own process group; (None, output) if it timed out."""
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, start_new_session=True)
+    _running.add(p)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        out, _ = p.communicate()
+        return None, out
+    finally:
+        _running.discard(p)
+
+
+def start_watchdog(t: Target, floor: int) -> None:
     """Kill the model server and the whole sweep if system-wide free memory falls below
     `floor` percent. A model that is too big for the machine freezes the whole display
     (no chance to Ctrl-C), so the only reliable response is to drop the model from a
     thread that keeps running while the main thread is blocked in a load request.
-    The child instances carry `--alias`; the router itself does not, so it survives.
     """
+    t.free_pct()  # fail now, loudly, if memory cannot be read; a blind watchdog is worse than none
+
     def watch() -> None:
         while True:
             time.sleep(2)
-            if free_pct() < floor:
-                subprocess.run(["pkill", "-f", "llama serve .*--alias"])
-                subprocess.run(["pkill", "-f", "opencode run"])
+            try:
+                low = t.free_pct() < floor
+            except RuntimeError:
+                continue  # a dropped ssh connection must not end the watchdog
+            if low:
+                t.kill_models()
+                kill_running()
                 print(f"WATCHDOG: free memory under {floor}%, killed model server; aborting",
                       file=sys.stderr, flush=True)
                 os._exit(2)
@@ -106,16 +219,7 @@ def start_watchdog(floor: int) -> None:
     threading.Thread(target=watch, daemon=True).start()
 
 
-def run(cmd: list[str], cwd: Path, timeout: int) -> tuple[int | None, str]:
-    try:
-        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-        return p.returncode, p.stdout + p.stderr
-    except subprocess.TimeoutExpired as e:
-        out = (e.stdout or b"") + (e.stderr or b"")
-        return None, out.decode() if isinstance(out, bytes) else out
-
-
-# --------------------------------------------------------------------------- fixtures
+# --------------------------------------------------------------------------- tasks
 
 def w(root: Path, files: dict[str, str]) -> None:
     for name, body in files.items():
@@ -129,36 +233,40 @@ def passes(root: Path, *argv: str) -> bool:
     return code == 0
 
 
-def setup_bugfix(root: Path) -> None:
-    w(root, {"calc.py": "def add(a, b):\n    return a - b\n",
-             "test_calc.py": "from calc import add\nassert add(2, 3) == 5\nassert add(-1, 1) == 0\n"})
+def runs(*tests: str) -> Callable[[Path], bool]:
+    """A check that is simply 'these test scripts all exit 0'."""
+    return lambda root: all(passes(root, "python3", t) for t in tests)
 
 
-def check_bugfix(root: Path) -> bool:
-    return passes(root, "python3", "test_calc.py")
+class Task(NamedTuple):
+    files: dict[str, str]                # the fixture the model starts from
+    judge: dict[str, str]                # harness-owned files, rewritten just before the check
+    prompt: str
+    check: Callable[[Path], bool]
 
 
-def setup_spec(root: Path) -> None:
-    w(root, {
-        "SPEC.md": (
-            "# wordfreq\n\nCreate `wordfreq.py` exposing `top_words(text: str, n: int) -> list[tuple[str, int]]`.\n\n"
-            "- Words are runs of letters and apostrophes; everything else separates words.\n"
-            "- Matching is case-insensitive and results are lowercase.\n"
-            "- Return the `n` most frequent words, most frequent first.\n"
-            "- Ties are broken alphabetically.\n- `n <= 0` returns `[]`.\n"),
-        "test_wordfreq.py": (
-            "from wordfreq import top_words\n"
-            "assert top_words('the cat. The dog! the END', 2) == [('the', 3), ('cat', 1)]\n"
-            "assert top_words(\"Don't stop; don't STOP\", 5) == [(\"don't\", 2), ('stop', 2)]\n"
-            "assert top_words('b a b a c', 3) == [('a', 2), ('b', 2), ('c', 1)]\n"
-            "assert top_words('x y z', 0) == []\n"
-            "assert top_words('', 3) == []\n"),
-    })
+CALC_TEST = {"test_calc.py": "from calc import add\nassert add(2, 3) == 5\nassert add(-1, 1) == 0\n"}
 
+WORDFREQ_TEST = {"test_wordfreq.py": (
+    "from wordfreq import top_words\n"
+    "assert top_words('the cat. The dog! the END', 2) == [('the', 3), ('cat', 1)]\n"
+    "assert top_words(\"Don't stop; don't STOP\", 5) == [(\"don't\", 2), ('stop', 2)]\n"
+    "assert top_words('b a b a c', 3) == [('a', 2), ('b', 2), ('c', 1)]\n"
+    "assert top_words('x y z', 0) == []\n"
+    "assert top_words('', 3) == []\n")}
 
-def check_spec(root: Path) -> bool:
-    return passes(root, "python3", "test_wordfreq.py")
-
+DEBUG_TESTS = {
+    "test_report.py": (
+        "from report import first_page_titles\n"
+        "rows = [{'title': t} for t in 'abcde']\n"
+        "assert first_page_titles(rows) == ['a', 'b'], first_page_titles(rows)\n"),
+    # Not shown to the model. The helper's contract is 1-based pages, so passing
+    # test_report.py by changing the caller to page 0 must still fail here.
+    "test_paging.py": (
+        "from paging import page\n"
+        "assert page(list('abcde'), 2, 2) == ['c', 'd']\n"
+        "assert page(list('abcde'), 3, 2) == ['e']\n"),
+}
 
 RENAME_FILES = {
     "users/api.py": "from users.store import fetch_user\n\n\ndef show(uid):\n    return fetch_user(uid)['name']\n",
@@ -168,118 +276,127 @@ RENAME_FILES = {
     "tests/test_users.py": "import sys\nsys.path.insert(0, '.')\nfrom users.store import fetch_user\nfrom users.api import show\nassert fetch_user(1)['name'] == 'ada'\nassert show(2) == 'bob'\n",
     "README.md": "Call `fetch_user(uid)` to load a user; `fetch_user` raises KeyError for unknown ids.\n",
 }
-
-
-def setup_rename(root: Path) -> None:
-    w(root, RENAME_FILES)
+# The same test after a correct rename. It is judge-owned, so the model cannot pass by
+# editing the test instead of the code.
+RENAMED_TEST: dict[str, str] = {"tests/test_users.py": RENAME_FILES["tests/test_users.py"].replace("fetch_user", "get_user")}
 
 
 def check_rename(root: Path) -> bool:
-    left = [f for f in root.rglob("*")
-            if f.is_file() and f.suffix != ".pyc" and "fetch_user" in f.read_text(errors="replace")]
-    return not left and passes(root, "python3", "tests/test_users.py") \
-        and "get_user" in (root / "README.md").read_text()
-
-
-def setup_debug(root: Path) -> None:
-    w(root, {
-        "paging.py": (
-            "def page(items, number, size):\n"
-            "    \"\"\"1-based page of items.\"\"\"\n"
-            "    start = number * size\n"
-            "    return items[start:start + size]\n"),
-        "report.py": (
-            "from paging import page\n\n\ndef first_page_titles(rows):\n"
-            "    return [r['title'] for r in page(rows, 1, 2)]\n"),
-        "test_report.py": (
-            "from report import first_page_titles\n"
-            "rows = [{'title': t} for t in 'abcde']\n"
-            "assert first_page_titles(rows) == ['a', 'b'], first_page_titles(rows)\n"),
-    })
-
-
-def check_debug(root: Path) -> bool:
-    ok = passes(root, "python3", "test_report.py")
-    # Guard against "fixing" the symptom by changing the caller to page 0: the helper's
-    # contract is 1-based, so page 2 of the same data must be the second slice.
-    probe = ("from paging import page\nassert page(list('abcde'), 2, 2) == ['c', 'd']\n"
-             "assert page(list('abcde'), 3, 2) == ['e']\n")
-    code, _ = run(["python3", "-c", probe], root, 30)
-    return ok and code == 0
+    # Only source and docs: a pycache or editor swap file is not a leftover reference.
+    left = any("fetch_user" in f.read_text(errors="replace")
+               for f in root.rglob("*") if f.is_file() and f.suffix in (".py", ".md"))
+    readme = root / "README.md"
+    return (not left and readme.is_file() and "get_user" in readme.read_text()
+            and passes(root, "python3", "tests/test_users.py"))
 
 
 TASKS = {
-    "bugfix": (setup_bugfix, "calc.py has a bug in add(), see test_calc.py. Fix it and make sure the test passes.", check_bugfix),
-    "spec": (setup_spec, "Implement what SPEC.md describes so that test_wordfreq.py passes. Run the test to confirm.", check_spec),
-    "rename": (setup_rename, "Rename the function fetch_user to get_user everywhere in this project, including docs and tests. Run tests/test_users.py afterwards.", check_rename),
-    "debug": (setup_debug, "python3 test_report.py fails. Find the root cause and fix it properly, then rerun the test.", check_debug),
+    "bugfix": Task(
+        {**CALC_TEST, "calc.py": "def add(a, b):\n    return a - b\n"}, CALC_TEST,
+        "calc.py has a bug in add(), see test_calc.py. Fix it and make sure the test passes.",
+        runs("test_calc.py")),
+    "spec": Task(
+        {**WORDFREQ_TEST, "SPEC.md": (
+            "# wordfreq\n\nCreate `wordfreq.py` exposing `top_words(text: str, n: int) -> list[tuple[str, int]]`.\n\n"
+            "- Words are runs of letters and apostrophes; everything else separates words.\n"
+            "- Matching is case-insensitive and results are lowercase.\n"
+            "- Return the `n` most frequent words, most frequent first.\n"
+            "- Ties are broken alphabetically.\n- `n <= 0` returns `[]`.\n")}, WORDFREQ_TEST,
+        "Implement what SPEC.md describes so that test_wordfreq.py passes. Run the test to confirm.",
+        runs("test_wordfreq.py")),
+    "rename": Task(
+        RENAME_FILES, RENAMED_TEST,
+        "Rename the function fetch_user to get_user everywhere in this project, including docs and tests. Run tests/test_users.py afterwards.",
+        check_rename),
+    "debug": Task(
+        {"test_report.py": DEBUG_TESTS["test_report.py"],
+         "paging.py": (
+             "def page(items, number, size):\n"
+             "    \"\"\"1-based page of items.\"\"\"\n"
+             "    start = number * size\n"
+             "    return items[start:start + size]\n"),
+         "report.py": (
+             "from paging import page\n\n\ndef first_page_titles(rows):\n"
+             "    return [r['title'] for r in page(rows, 1, 2)]\n")}, DEBUG_TESTS,
+        "python3 test_report.py fails. Find the root cause and fix it properly, then rerun the test.",
+        runs("test_report.py", "test_paging.py")),
 }
+
+
+def run_task(t: Target, key: str, name: str, timeout: int) -> dict:
+    task = TASKS[name]
+    with tempfile.TemporaryDirectory(prefix=f"ocb-{key}-{name}-") as d:
+        root = Path(d)
+        w(root, task.files)
+        start = time.time()
+        code, out = run(["opencode", "run", "--standalone", "--auto", "--format", "json",
+                         "-m", f"{t.provider}/{key}", task.prompt], root, timeout)
+        wall = time.time() - start
+        w(root, task.judge)
+        ok = task.check(root)
+    return {"provider": t.provider, "model": key, "task": name, "ok": ok,
+            "wall_s": round(wall, 1), "timed_out": code is None, "exit": code,
+            "tool_calls": len(re.findall(r'"type"\s*:\s*"tool', out)), "tail": out[-600:]}
 
 
 # --------------------------------------------------------------------------- driver
 
-def load_model(sid: str) -> float:
-    """Force the router to load `sid`; return seconds. Raises on failure."""
-    body = json.dumps({"model": sid, "max_tokens": 1,
-                       "messages": [{"role": "user", "content": "hi"}]}).encode()
-    req = urllib.request.Request(f"{ROUTER}/v1/chat/completions", body,
-                                 {"Content-Type": "application/json"})
-    t = time.time()
-    urllib.request.urlopen(req, timeout=900).read()
-    return time.time() - t
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", nargs="+", required=True, help="opencode model keys under providers.llama-cpp")
+    ap.add_argument("--provider", default=LEGACY_PROVIDER,
+                    help="opencode provider key; picks the router and machine (default: %(default)s)")
+    ap.add_argument("--models", nargs="+", required=True, help="opencode model keys under the provider")
     ap.add_argument("--tasks", nargs="+", default=list(TASKS), choices=list(TASKS))
     ap.add_argument("--timeout", type=int, default=600, help="seconds per task")
     ap.add_argument("--out", type=Path, default=HERE / "opencode-agent-bench.json")
     ap.add_argument("--skip-done", action="store_true")
-    ap.add_argument("--max-gb", type=float, default=26.0,
-                    help="refuse to load a model whose files exceed this (see weights_gb)")
-    ap.add_argument("--min-free-pct", type=int, default=20,
-                    help="watchdog: abort and kill the model server below this free-memory %%")
+    ap.add_argument("--max-gb", type=float,
+                    help="refuse to load a model whose files exceed this; 0 = off "
+                         "(default: 26 for a local router, off for a remote one)")
+    ap.add_argument("--min-free-pct", type=int,
+                    help="watchdog: abort and kill the model server below this free-memory %%; 0 = off "
+                         "(default: 20 for a local router, off for a remote one)")
     a = ap.parse_args()
-    start_watchdog(a.min_free_pct)
+
+    cfg = load_config()
+    t = target_for(cfg, a.provider)
+    models = cfg["providers"][a.provider]["models"]
+    local = t.host is None
+    max_gb = a.max_gb if a.max_gb is not None else (26.0 if local else 0)
+    min_free = a.min_free_pct if a.min_free_pct is not None else (20 if local else 0)
+    if min_free:
+        start_watchdog(t, min_free)
 
     results = json.loads(a.out.read_text()) if a.out.exists() else []
-    done = {(r["model"], r["task"]) for r in results}
+    done = {(r.get("provider", LEGACY_PROVIDER), r["model"], r["task"]) for r in results}
+
+    def save() -> None:
+        a.out.write_text(json.dumps(results, indent=1))
 
     for key in a.models:
-        todo = [t for t in a.tasks if not (a.skip_done and (key, t) in done)]
+        todo = [n for n in a.tasks if not (a.skip_done and (a.provider, key, n) in done)]
         if not todo:
             continue
+        sid = models[key]["modelID"]
         try:
-            sid = server_id(key)
-            gb = weights_gb(sid)
-            if gb > a.max_gb:
-                raise RuntimeError(f"{gb:.1f} GB of weights exceeds --max-gb {a.max_gb:.0f}; not loading")
-            load_s = load_model(sid)
+            if max_gb and (gb := t.weights_gb(sid)) > max_gb:
+                print(f"{key}: skipped, {gb:.1f} GB of weights exceeds --max-gb {max_gb:g}", file=sys.stderr)
+                continue
+            load_s = t.load_model(sid)
         except Exception as e:  # a model that will not even load is a result too
             print(f"{key}: LOAD FAILED: {e}", file=sys.stderr)
-            results += [{"model": key, "task": t, "ok": False, "error": f"load: {e}"} for t in todo]
-            a.out.write_text(json.dumps(results, indent=1))
+            results += [{"provider": a.provider, "model": key, "task": n, "ok": False,
+                         "error": f"load: {e}"} for n in todo]
+            save()
             continue
         print(f"{key}: loaded in {load_s:.0f}s", flush=True)
-        for t in todo:
-            setup, prompt, check = TASKS[t]
-            with tempfile.TemporaryDirectory(prefix=f"ocb-{key}-{t}-") as d:
-                root = Path(d)
-                setup(root)
-                start = time.time()
-                code, out = run(["opencode", "run", "--standalone", "--auto", "--format", "json",
-                                 "-m", f"{PROVIDER}/{key}", prompt], root, a.timeout)
-                wall = time.time() - start
-                ok = check(root)
-                rec = {"model": key, "task": t, "ok": ok, "wall_s": round(wall, 1),
-                       "load_s": round(load_s, 1), "timed_out": code is None, "exit": code,
-                       "tool_calls": len(re.findall(r'"type"\s*:\s*"tool', out)),
-                       "tail": out[-600:]}
-                results.append(rec)
-                a.out.write_text(json.dumps(results, indent=1))
-                print(f"  {t:7s} {'PASS' if ok else 'FAIL'} {wall:6.0f}s"
-                      f"{' TIMEOUT' if code is None else ''}", flush=True)
+        for n in todo:
+            rec = run_task(t, key, n, a.timeout)
+            rec["load_s"] = round(load_s, 1)
+            results.append(rec)
+            save()
+            print(f"  {n:7s} {'PASS' if rec['ok'] else 'FAIL'} {rec['wall_s']:6.0f}s"
+                  f"{' TIMEOUT' if rec['timed_out'] else ''}", flush=True)
 
 
 if __name__ == "__main__":
