@@ -1,0 +1,8 @@
+{
+  "$schema": "https://opencode.ai/v2/cli.json",
+  "session": {
+    "tps": true,
+    "permissions": "autoaccept",
+    "scrollbar": true
+  }
+}

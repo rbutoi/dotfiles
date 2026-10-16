@@ -65,7 +65,7 @@ Everything else is checked by hand with the tools mise already installs:
 
 ## Live vs. dormant
 
-- **Active:** `.config/{fish,git,git-maintenance,mise,emacs,zed,tmux,skhd,ghostty,gitu}`,
+- **Active:** `.config/{fish,git,git-maintenance,mise,emacs,zed,tmux,skhd,ghostty,gitu,opencode,llama}`,
   `.local/bin/`, `Library/LaunchAgents/`, `.zshrc`, `.bashrc`.
 - **Dormant:** the Linux desktop stack — `sway`, `i3blocks`, `polybar`, `waybar`, `rofi`,
   `wofi`, `xmonad`, `dunst`/`mako`, `pacman*`, `.config/systemd/`, `.mail/`, and most of
@@ -91,9 +91,20 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 `functions/<name>.fish` for one autoloaded function per file (with `--description`),
 `conf.d/` for early setup. Committed scripts with a bash/sh shebang stay POSIX/bash.
 
+**opencode's model list and the Llama app's context sizes are one setting in two files.**
+opencode v2 does not discover llama.cpp models, so `.config/opencode/opencode.jsonc` lists
+each one with a `limit.context`, and that number must equal the `ctx-size` the Llama app
+runs it at, which is pinned in `.config/llama/models.user.ini`. Change them together:
+a limit above the server's window fails mid-session instead of compacting, and a window
+above what memory holds freezes the machine (a ~30 GB Q8 model did on the 48 GB laptop).
+The Mac Studio runs its own Llama app with its own `models.user.ini`, which is not tracked
+here; the `mac-studio-llama` provider's limits mirror it. `service.json`, opencode's
+background-service password, lives in `private-dots`, not here.
+
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
-`.config/fish/conf.d`, `.config/fish/functions`, `.config/emacs`, and `.config/zed` are
-written into by fisher, Emacs, and Zed, so `dot` links tracked files *individually* and
+`.config/fish/conf.d`, `.config/fish/functions`, `.config/emacs`, `.config/zed`, and
+`.config/opencode` are written into by fisher, Emacs, Zed, and opencode (its plugin
+`node_modules` and `package.json`), so `dot` links tracked files *individually* and
 generated files sit beside them untracked. Don't "fix" this into a directory symlink —
 that's what the `mkdir -p` loop in README.md exists to prevent.
 
