@@ -76,7 +76,7 @@ PAIRS = [
 # ---- prose, shared by both outputs ----------------------------------------------------------------
 FINDINGS = [
     ("Passing is easy; speed separates the models.",
-     "The same four tasks take between 1m, 21s and 1m, 42s on gpt-oss-20b and Qwen3.6-35B-A3B, and 16m, 58s on the dense Gemma 4 31B."),
+     "Twenty of the 30 models that completed pass all four tasks. The same four tasks take 1m, 21s on gpt-oss-20b, 2m, 13s on Qwen3-Coder-Next, and 16m, 58s on the dense Gemma 4 31B."),
     ("The laptop keeps up on the two models it can hold.",
      "gpt-oss-20b and Qwen3.6-35B-A3B finish in about the same time on the MacBook as on the Studio, "
      "so the Studio is for models that do not fit in 48 GB, not for speed."),
@@ -87,7 +87,28 @@ FINDINGS = [
     ("The same weights can behave differently under a different engine.",
      "gpt-oss-20b passes 4/4 on llama.cpp and 2/4 on LM Studio, where one run printed its raw tool call as text."),
 ]
-CONCLUSION: list[str] | None = None  # paragraphs, set when the sweep is complete; None shows "in progress"
+CONCLUSION: list[str] | None = [  # paragraphs; None shows "in progress"
+    "What to run. On the MacBook, Qwen3.6-35B-A3B (Q4) or gpt-oss-20b: each passes all four tasks in about a minute and a half and fits beside the apps "
+    "in 48 GB. I would pick Qwen3.6-35B-A3B as the default, since it is the larger model at the same speed, but these four tasks cannot say that it is better. "
+    "On the Studio, Qwen3.6-35B-A3B on llama.cpp (1m, 41s) and Qwen3-Coder-Next in LM Studio (2m, 13s) are the fastest with clean sheets, and Qwen3-Coder-Next is by far "
+    "the fastest of the large models; Nemotron 3.5 Lightning (3m, 49s) is next. The dense 24 to 31B models pass too, but take 5 to 17 minutes for the same result.",
+    "The engine matters less than the model, with two exceptions. llama.cpp is faster where it can use a draft model for speculative decoding (Qwen3.8-27B: 1.8×), "
+    "and is even with LM Studio where it cannot (GLM-4.7-Flash, Devstral Small 2). LM Studio was the less reliable at turning a model's tool call into a tool call: "
+    "gpt-oss-20b passes everything on llama.cpp and two of four on LM Studio. Choose per model, not per engine.",
+    "Failures are about acting, not about size. The models that failed invented tools, wrote tool calls as plain text, narrated instead of doing, or never stopped, "
+    "and they range from 1.2B to 30B parameters. A 4-bit MLX build of Gemma 4 26B-A4B passed everything while its 8-bit GGUF on llama.cpp did not, so a failure here "
+    "belongs to a model, engine and quantisation together.",
+    "Storage cost load time, not run time. A 28 GB model loads from the external SSD in one to two minutes against 20 to 25 seconds from the internal disk, so the SSD is the place "
+    "for models that are not in daily use, and moving 485 GiB there took the Studio's internal disk from 95% to 40% full.",
+    "Reflection. Almost every wrong number in this exercise looked right until I checked it against something independent of the thing being measured: a size guard that "
+    "read every model as 0 GB, a per-run disk speed about 2.7 times too high, timeouts scored as passes, two models blamed on LM Studio that were incomplete downloads (found by hashing "
+    "the files against Hugging Face's own checksums), and a cause I stated before testing it. The most expensive mistake was loading a model onto the laptop before working "
+    "out whether it would fit, which froze the machine; the arithmetic I did afterwards took minutes. What I would do differently is the order: check what can go wrong before the "
+    "first load, and treat a surprising result as a measurement problem until something independent agrees.",
+    "What this does not show. One attempt per model and task, four small tasks, and the same model compared across engines in different quantisations, so a one-task difference "
+    "is noise and the ranking is a first filter, not a verdict. The next step that would change the picture most is harder, longer tasks drawn from a real repository, "
+    "repeated several times, with the thinking effort pinned to the same setting on every engine.",
+]
 
 TASK_ABOUT = [
     ("bugfix", "read one file and make one edit so a test passes"),
@@ -122,7 +143,8 @@ LESSONS = [
     ("A model too big for the laptop froze it.", "Qwen3.8-27B at Q8 with a 64k context starved a 48 GB machine. The harness now refuses oversized models and a watchdog kills the model server on low memory."),
     ("The external SSD ran at 33 MB/s.", "It negotiated USB 2.0 over a data-poor cable. A 10 Gb/s cable gave about 650 MB/s."),
     ("LM Studio hung behind a macOS prompt.", "The first launch against an external volume shows an allow-access dialog on the Studio's own screen. Over ssh nobody can click it."),
-    ("Two LM Studio models could never load.", "Their folders on the Studio were incomplete downloads, with weight shards missing before anything was moved."),
+    ("Two LM Studio models would not load, for different reasons.", "Both folders on the Studio were incomplete downloads, with weight shards missing before anything was moved; fetching the shards fixed Gemma 4 31B. Qwen3-Coder-Next (44.9 GB on a 64 GB machine) was then refused by LM Studio's own strictest loading guardrail; with it off, the model loaded in 64s with 45% of memory free."),
+    ("Two statements of mine were wrong.", "I blamed Gemma's failures on tool-call tokens typed `user_defined` in the GGUF (llama.cpp overrides that at load, and the model had invented a tool), and I reported LFM2.5 as passing all four tasks until the table showed its timeouts. Each was corrected against the data."),
 ]
 REPRODUCING = """\
 benchmarks/opencode_agent_bench.py --models gpt-oss-20b qwen3.6-35b-a3b                    # this machine
@@ -279,7 +301,7 @@ def render_md(models: dict) -> str:
 [`opencode_agent_bench.py`](opencode_agent_bench.py) (its docstring explains the method and why).
 Generated by [`opencode_agent_bench_report.py`](opencode_agent_bench_report.py).
 
-## Answer so far
+## Answer
 
 **{s['perfect']} of {s['complete']} models finished all four tasks correctly.**
 
