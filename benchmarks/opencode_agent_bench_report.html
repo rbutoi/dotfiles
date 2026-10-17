@@ -1,0 +1,188 @@
+<title>Local Agent Bench</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: one reading column. Findings first, then the chart, then the full tables as the
+   accessible table view, then method and lessons. Series slots 1-3 are the three machine
+   groups; pass/fail use the reserved status colors and always carry a glyph and a label. */
+:root {
+  --plane: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,.10); --wash: #f1f0ec;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #6250d6;
+  --good: #0ca30c; --good-text: #006300; --bad: #d03b3b; --bad-text: #a82d2d;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --plane: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,.10); --wash: #232322;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9085e9; --good-text: #0ca30c; --bad-text: #e66767;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --plane: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,.10); --wash: #232322;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9085e9; --good-text: #0ca30c; --bad-text: #e66767;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--plane); color: var(--ink); font-family: var(--sans); line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 64px; }
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; }
+h1, h2, h3 { text-wrap: balance; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.08; }
+h2 { font-size: 21px; line-height: 1.25; }
+h3 { font-size: 15px; display: flex; align-items: center; gap: 8px; margin: 22px 0 10px; }
+p { margin: 0; max-width: 68ch; }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: .09em; color: var(--ink-2); font-weight: 600; }
+.lede { font-size: 17px; color: var(--ink-2); margin-top: 10px; }
+.status { margin-top: 14px; display: inline-block; font-size: 13px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--ink-2); background: var(--surface); }
+.hero { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-top: 26px; }
+.hero .big { font-size: clamp(56px, 9vw, 84px); font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+.hero .txt { font-size: 17px; color: var(--ink-2); max-width: 34ch; }
+section { display: flex; flex-direction: column; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 18px 14px; }
+ul.find, ol.find { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; max-width: 74ch; }
+ul.find li::marker { color: var(--muted); }
+.cap { font-size: 13px; color: var(--ink-2); max-width: 74ch; }
+.pending { color: var(--ink-2); font-style: italic; }
+
+/* swatches + chart */
+.sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; flex: none; background: var(--c); }
+.s1 { --c: var(--s1); } .s2 { --c: var(--s2); } .s3 { --c: var(--s3); } .s4 { --c: var(--s4); }
+.chart { --gp: __GRID_PCT__; display: flex; flex-direction: column; }
+.axis { display: grid; grid-template-columns: minmax(120px, 210px) 1fr; gap: 12px; }
+.axis .ticks { position: relative; height: 20px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.axis .ticks span { position: absolute; transform: translateX(-50%); }
+.axis .ticks span:first-child { transform: none; }
+.axis .unit { font-size: 11px; color: var(--muted); align-self: end; }
+.grp { margin-top: 18px; font-size: 13px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grp .blurb { color: var(--ink-2); }
+.grp .blurb::before { content: "·"; margin-right: 8px; color: var(--muted); }
+.row { display: grid; grid-template-columns: minmax(120px, 210px) 1fr; gap: 12px; align-items: center; min-height: 30px; border-radius: 6px; }
+.row:hover, .row:focus-visible { background: var(--wash); outline: none; }
+.row:focus-visible { box-shadow: 0 0 0 2px var(--s1); }
+.row .lab { font-size: 13px; overflow-wrap: anywhere; line-height: 1.25; padding: 4px 0; }
+.row.empty .lab { color: var(--muted); }
+.track { position: relative; height: 30px; min-width: 0;
+  background-image: linear-gradient(to right, var(--grid) 0 1px, transparent 1px); background-size: calc(var(--gp) * 1%) 100%; }
+.bar { position: absolute; left: 0; top: 7px; height: 16px; background: var(--c); border-radius: 0 4px 4px 0; }
+.bar.part { opacity: .5; }
+.val { position: absolute; top: 0; height: 30px; display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
+.val .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+.val .sub { color: var(--ink-2); font-size: 12px; }
+.g { font-weight: 700; }
+.g.good { color: var(--good); } .g.bad { color: var(--bad); }
+
+/* tables */
+.scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 13px; }
+th, td { padding: 8px 12px; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink-2); font-weight: 600; background: var(--wash); }
+tbody th { font-weight: 600; }
+td.n, .n { font-variant-numeric: tabular-nums; }
+td.tot { font-weight: 650; }
+td.na { color: var(--muted); }
+.small { color: var(--ink-2); font-size: 12px; white-space: normal; min-width: 180px; }
+.to { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; color: var(--ink-2); }
+
+/* tooltip */
+#tip { position: fixed; z-index: 20; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 12px; line-height: 1.45;
+  padding: 8px 10px; border-radius: 8px; max-width: 320px; white-space: pre-line; opacity: 0; transition: opacity .08s; box-shadow: 0 6px 20px rgba(0,0,0,.22); }
+#tip.on { opacity: 1; }
+
+@media (max-width: 600px) {
+  .row, .axis { grid-template-columns: 1fr; gap: 2px; }
+  .row { padding: 4px 0 6px; }
+  .axis .unit { display: none; }
+  .val .sub { display: none; }
+  .hero .txt { max-width: none; }
+}
+@media (prefers-reduced-motion: reduce) { #tip { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">opencode · local models</p>
+    <h1>Local Agent Bench</h1>
+    <p class="lede">Which models can drive an opencode agent on a MacBook and on a Mac Studio, how long four small coding tasks take them, and where the models are stored.</p>
+    <span class="status">__STATUS__</span>
+    <div class="hero">
+      <span class="big">__HERO_N__</span>
+      <span class="txt">of __HERO_OF__ models finished all four tasks correctly, across __RUNS__ runs</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>What the results say so far</h2>
+    <ul class="find">__FINDINGS__</ul>
+  </section>
+
+  <section>
+    <h2>Time to finish four tasks</h2>
+    <p class="cap">Each bar is the total wall-clock time the four agent tasks took, not counting model load. Shorter is faster. A green check means all four passed; a red cross means at least one failed. Hover or focus a row for the per-task times.</p>
+    <div class="card">
+      <div class="chart" id="chart">
+        <div class="axis"><span class="unit">minutes</span><div class="ticks">__TICKS__</div></div>
+        __BARS__
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Every result</h2>
+    <p class="cap">One attempt per model and task. Each cell shows pass or fail and how long the task took. A timeout means the run hit the 10m limit and counts as a failure, even when the files it left were correct, because an agent that never stops leaves you waiting.</p>
+    __TABLES__
+  </section>
+
+  __PAIRS__
+
+  __ENGINE__
+
+  <section>
+    <h2>Where the models live</h2>
+    <p class="cap">__STORAGE_NOTE__</p>
+    <div class="scroll"><table style="min-width:640px"><thead><tr><th>Storage</th><th>Read</th><th>30 GB model</th><th>Notes</th></tr></thead><tbody>
+    __STORAGE__
+    </tbody></table></div>
+  </section>
+
+  <section>
+    <h2>What each run does</h2>
+    <ul class="find">__TASKS__</ul>
+    <p class="cap">__METHOD__</p>
+  </section>
+
+  <section>
+    <h2>What went wrong along the way</h2>
+    <ul class="find">__LESSONS__</ul>
+  </section>
+
+  <section>
+    <h2>Conclusion and reflection</h2>
+    __CONCLUSION__
+  </section>
+</div>
+
+<div id="tip" role="tooltip"></div>
+<script>
+(function () {
+  var tip = document.getElementById('tip');
+  function show(el, x, y) {
+    tip.textContent = el.getAttribute('data-tip');
+    tip.classList.add('on');
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    var left = Math.min(Math.max(8, x + 14), window.innerWidth - w - 8);
+    var top = y + 16 + h > window.innerHeight ? y - h - 12 : y + 16;
+    tip.style.left = left + 'px'; tip.style.top = Math.max(8, top) + 'px';
+  }
+  function hide() { tip.classList.remove('on'); }
+  document.querySelectorAll('.row[data-tip]').forEach(function (el) {
+    el.addEventListener('mousemove', function (e) { show(el, e.clientX, e.clientY); });
+    el.addEventListener('mouseleave', hide);
+    el.addEventListener('focus', function () { var r = el.getBoundingClientRect(); show(el, r.left + 40, r.top); });
+    el.addEventListener('blur', hide);
+  });
+})();
+</script>

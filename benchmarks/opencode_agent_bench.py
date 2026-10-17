@@ -60,7 +60,10 @@ long a load takes but not how fast the loaded model runs. So each model's record
 `storage`: the volume its files are on and the uncached sequential read speed of that
 volume, measured once per volume per sweep by reading up to 1 GiB of a real model file with
 the OS cache bypassed (`F_NOCACHE`), which would otherwise report RAM speed. Nothing is
-written to the drive. LM Studio does not report where a model lives, so its volume is the
+written to the drive. The read can be served partly from memory when the file was read
+recently (`F_NOCACHE` does not evict pages that are already resident), so a per-run figure far
+above the volume's real speed is a cache hit; `--storage-only` on a cold file is the check.
+LM Studio does not report where a model lives, so its volume is the
 one holding its models folder, recorded with `scope: "models folder"`: it stands for the
 pool, and assumes the whole pool sits on one tier.
 `--storage-only` prints the speeds and exits, for checking a cable or port by itself.
