@@ -67,10 +67,9 @@ Each task runs through the real `opencode run` in a fresh temp directory. The ha
 | nvidia/nemotron-3-nano-omni | ✓ 39s | ✓ 1m, 21s | ✗ 1m, 42s | ✗ 2m, 41s | 2/4 | 6m, 24s | 1m, 12s |
 | lfm2.5-1.2b-instruct-mlx | ✗ 40s | ✗ 4s | ✗ 2s | ✗ 3s | 0/4 | 49s | 5s |
 | lfm2-24b-a2b-mlx | ✗ 16s | ✗ 10s | ✗ 15s | ✗ 12s | 0/4 | 54s | 32s |
-| google/gemma-4-31b | did not load | | | | 0/0 | | |
+| google/gemma-4-31b | ✓ 3m, 5s | ✗ 10m timeout | · | · | 1/2 | 13m, 5s | 24s |
 | qwen3-coder-next-mlx | did not load | | | | 0/0 | | |
 
-- `google/gemma-4-31b` did not load: the model folder on the Studio was an incomplete download (1 of 4 weight shards missing).
 - `qwen3-coder-next-mlx` did not load: the model folder on the Studio was an incomplete download (2 of 9 weight shards missing).
 
 ## Same model, two engines
@@ -82,6 +81,7 @@ Each task runs through the real `opencode run` in a fresh temp directory. The ha
 | Devstral Small 2 | 4/4, 5m, 45s (GGUF Q8) | 4/4, 5m, 23s (GGUF Q8) | about equal | The same file on both engines: a tie. |
 | gpt-oss-20b | 4/4, 1m, 42s (GGUF MXFP4) | 2/4, 1m, 14s (MLX MXFP4) | not comparable: different results | Same weights, different result: one LM Studio run printed its raw tool call as text, another stopped before running the tests. |
 | Gemma 4 31B | 4/4, 16m, 58s (GGUF Q8, DFlash draft) | 4/4, 15m, 5s (GGUF Q4_0 (QAT)) | about equal | Different quantisations, so only roughly comparable; both take a quarter of an hour. |
+| Gemma 4 26B-A4B | 2/4, 12m, 22s (GGUF Q8, DFlash draft) | 4/4, 4m, 27s (MLX 4-bit (QAT)) | not comparable: different results | The engine and the quantisation both differ, so this does not say which mattered. The Q8 build on llama.cpp wrote one tool call as text and looped on another task; the 4-bit MLX build passed everything. |
 
 ## Where the models live
 
