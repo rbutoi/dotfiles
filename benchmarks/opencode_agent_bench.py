@@ -62,6 +62,16 @@ written to the drive. LM Studio does not report where a model lives, so its volu
 one holding its models folder; that assumes the whole pool sits on one tier.
 `--storage-only` prints the speeds and exits, for checking a cable or port by itself.
 
+Pausing
+-------
+A sweep runs for hours with models loading from whichever volume holds them. To unplug or
+re-cable a drive without killing it, `touch` the pause file (default
+~/.cache/opencode-agent-bench.pause): before starting the next model the sweep unloads
+anything LM Studio has resident, so nothing is reading the drive, prints that it is paused,
+and waits until the file is removed. It never pauses mid-model, so a model's tasks stay
+comparable. The llama.cpp router unloads on its own idle timer, so for it a pause only
+stops new loads.
+
 Memory safeguards
 -----------------
 Loading a model too big for the machine does not fail, it swaps until the display
@@ -123,6 +133,7 @@ CONFIG = Path.home() / ".config/opencode/opencode.jsonc"
 # Records written before the `provider` field existed all came from the local router.
 LEGACY_PROVIDER = "llama-cpp"
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+PAUSE_FILE = Path.home() / ".cache/opencode-agent-bench.pause"
 
 
 # --------------------------------------------------------------------------- target
@@ -238,6 +249,18 @@ class Target:
         if self.kind == "lmstudio":
             return self.unload_all()
         self.sh(["pkill", "-9", "-f", "[l]lama serve .*--alias"], check=False)
+
+
+def wait_while_paused(pause_file: Path, t: Target) -> None:
+    """Between models: if `pause_file` exists, release the drive and block until it is gone."""
+    if not pause_file.exists():
+        return
+    if t.kind == "lmstudio":
+        t.unload_all()
+    print(f"paused (nothing is loading); remove {pause_file} to continue", flush=True)
+    while pause_file.exists():
+        time.sleep(5)
+    print("resumed", flush=True)
 
 
 def load_config() -> dict:
@@ -439,6 +462,8 @@ def main() -> None:
     ap.add_argument("--out", type=Path, default=HERE / "opencode-agent-bench.json")
     ap.add_argument("--skip-done", action="store_true",
                     help="skip (provider, model, task) results already recorded; a failed load does not count")
+    ap.add_argument("--pause-file", type=Path, default=PAUSE_FILE,
+                    help="while this file exists, wait between models with nothing loaded (default: %(default)s)")
     ap.add_argument("--storage-only", action="store_true",
                     help="measure each model's storage read speed, print it, and exit without benchmarking")
     ap.add_argument("--lm-ctx", type=int, default=65536,
@@ -484,6 +509,7 @@ def main() -> None:
         todo = [n for n in a.tasks if not (a.skip_done and (a.provider, key, n) in done)]
         if not todo and not a.storage_only:
             continue
+        wait_while_paused(a.pause_file, t)
         sid = models.get(key, {}).get("modelID", key)
         storage = storage_of(sid)
         if a.storage_only:
