@@ -522,8 +522,11 @@ def run_task(t: Target, key: str, name: str, timeout: int) -> dict:
             time.sleep(3)
         wall = time.time() - start
         w(root, task.judge)
-        ok = task.check(root)
-    return {"provider": t.provider, "model": key, "task": name, "ok": ok,
+        check_ok = task.check(root)
+    # A run that had to be killed did not finish, whatever state it left the files in: an agent
+    # that never stops leaves the user waiting. `check_ok` keeps whether the files were right.
+    ok = check_ok and code is not None
+    return {"provider": t.provider, "model": key, "task": name, "ok": ok, "check_ok": check_ok,
             "wall_s": round(wall, 1), "timed_out": code is None, "exit": code, "route_retries": retries,
             "tool_calls": len(re.findall(r'"type"\s*:\s*"tool', out)), "tail": out[-600:]}
 
