@@ -27,9 +27,9 @@ Method notes:
   - The model is loaded by a 1-token request first, so `load_s` is reported apart from
     task time. The router runs `--models-max 1`, so switching models evicts the last.
   - Every run is `--standalone --auto` in its own temp dir: no shared background
-    service state, no permission prompts, and nothing outside the dir is touched. LM Studio's
-    models are discovered rather than listed, and a fresh private server is not always ready
-    to route to them (`provider.no-route`), so those runs retry until discovery lands.
+    service state, no permission prompts, and nothing outside the dir is touched. A fresh
+    private server is not always ready to route to LM Studio's models (`provider.no-route`),
+    so those runs retry.
   - The model can edit every file in its dir, tests included, so the harness owns a
     copy of each test (`Task.judge`) and writes it back over whatever is on disk just
     before the check. Otherwise deleting an assert would score as a pass.
@@ -46,12 +46,12 @@ the ssh host that runs it, come from that provider's `baseURL`, so there is noth
 keep in sync: a loopback URL is this machine, anything else is reached over ssh.
 
 Two engines are driven. A llama.cpp router (any provider) takes its context size from the
-Llama app's `ctx-size`, so the bench only asks it to load a model. LM Studio is the
-built-in `lmstudio` provider, whose models opencode discovers itself, so they need no
-`models` entry and the model key is the LM Studio model key. LM Studio loads at its own
-default context unless told otherwise, so the bench unloads whatever is resident and loads
-each model explicitly at `--lm-ctx` through LM Studio's REST API, keeping runs comparable
-and the memory footprint known.
+Llama app's `ctx-size`, so the bench only asks it to load a model. LM Studio is the built-in
+`lmstudio` provider; its models are listed in the opencode config like the others (a model
+the config omits is used by its key). It loads at its own default context unless told
+otherwise, so the bench unloads whatever is resident and loads each model explicitly through
+LM Studio's REST API at that model's `limit.context` from the config, or `--lm-ctx`, keeping
+runs comparable and the memory footprint known.
 
 Storage speed
 -------------
@@ -61,7 +61,8 @@ long a load takes but not how fast the loaded model runs. So each model's record
 volume, measured once per volume per sweep by reading up to 1 GiB of a real model file with
 the OS cache bypassed (`F_NOCACHE`), which would otherwise report RAM speed. Nothing is
 written to the drive. LM Studio does not report where a model lives, so its volume is the
-one holding its models folder; that assumes the whole pool sits on one tier.
+one holding its models folder, recorded with `scope: "models folder"`: it stands for the
+pool, and assumes the whole pool sits on one tier.
 `--storage-only` prints the speeds and exits, for checking a cable or port by itself.
 
 Pausing
@@ -97,6 +98,7 @@ not recorded, so raising the limit and rerunning picks it up.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -111,7 +113,7 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import ClassVar, NamedTuple
 from urllib.parse import urlparse
 
 # Runs on the machine that holds the models, possibly under the system python: 3.9-compatible.
@@ -127,8 +129,6 @@ while n < 1 << 30:
     n += len(b)
 print(n / 1048576 / (time.time() - t))
 """
-LMSTUDIO_MODELS_DIR = (
-    "import json, os; print(json.load(open(os.path.expanduser('~/.lmstudio/settings.json')))['downloadsFolder'])")
 
 HERE = Path(__file__).parent
 CONFIG = Path.home() / ".config/opencode/opencode.jsonc"
@@ -142,11 +142,24 @@ PAUSE_FILE = Path.home() / ".cache/opencode-agent-bench.pause"
 
 @dataclass(frozen=True)
 class Target:
-    """The llama.cpp router a provider points at, and the machine that runs it."""
+    """A model server a provider points at, and the machine that runs it.
+
+    The base class holds what every engine shares: running commands on the host, reading
+    memory and storage, and JSON over HTTP. What differs (how a model's size is found, how it
+    is loaded and unloaded, whether the caller picks the context) is in LlamaTarget and
+    LMStudioTarget.
+    """
     provider: str
     router: str          # base URL without /v1
     host: str | None     # ssh name of the machine running it; None when it is this one
-    kind: str = "llama.cpp"   # or "lmstudio"
+
+    # True when the caller picks the context size at load time (LM Studio); False when the
+    # server's own config fixes it (llama.cpp's `ctx-size`).
+    sets_context: ClassVar[bool] = False
+    # True when opencode discovers the engine's models at startup and can lose a race to it.
+    discovered: ClassVar[bool] = False
+    # What a storage-speed figure describes: the model's own file, or only the folder it is in.
+    storage_scope: ClassVar[str] = "model"
 
     def sh(self, cmd: list[str], check: bool = True) -> str:
         """Run a command on the machine that hosts the model server; return its stdout.
@@ -170,74 +183,70 @@ class Target:
             raise RuntimeError(f"cannot parse memory_pressure output: {out[:200]!r}")
         return int(m.group(1))
 
+    def _http(self, path: str, body: dict | None = None, timeout: int = 10) -> dict:
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(self.router + path, data, {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+
+    @functools.cache
+    def volume_of(self, path: str) -> str:
+        """The mount point `path` lives on. The point can hold spaces, hence the split limit."""
+        return self.sh(["df", "-P", path]).splitlines()[-1].split(None, 5)[-1]
+
+    def read_speed(self, path: str) -> int:
+        """Uncached sequential read speed of `path`, in MB/s."""
+        return round(float(self.sh(["python3", "-c", READ_TEST, path])))
+
     def weights_gb(self, sid: str) -> float:
-        """On-disk size of everything the router would load for `sid` (model, draft, mmproj).
+        """On-disk size of everything the server would load for `sid`."""
+        raise NotImplementedError
+
+    def model_file(self, sid: str) -> str:
+        """A large file that stands for where `sid` is stored, to read-test."""
+        raise NotImplementedError
+
+    def load_model(self, sid: str, ctx: int) -> float:
+        """Load `sid`; return seconds. Raises on failure."""
+        raise NotImplementedError
+
+    def kill_models(self) -> None:
+        """Drop every loaded model, as fast as possible, from a thread that must not hang."""
+        raise NotImplementedError
+
+    def release(self) -> None:
+        """Let go of whatever is loaded so a drive can be unplugged; nothing by default."""
+
+
+class LlamaTarget(Target):
+    """A llama.cpp router (the Llama app): it loads a model on the first request for it."""
+
+    def _router_args(self, sid: str) -> list[str]:
+        models = self._http("/v1/models")["data"]
+        return next(m for m in models if m["id"] == sid)["status"]["args"]
+
+    def weights_gb(self, sid: str) -> float:
+        """Size of the model, draft and projector the router would load for `sid`.
 
         Loading is what exhausts memory, so this is checked before the load request. The
         Hugging Face cache stores each file as a symlink into a blob store, so `stat` must
         follow it (`-L`): a link's own size is ~100 bytes, which made the guard read 0 GB
         and wave through every model.
         """
-        if self.kind == "lmstudio":
-            return next(m for m in self._lmstudio_models() if m["key"] == sid)["size_bytes"] / 1e9
-        with urllib.request.urlopen(f"{self.router}/v1/models", timeout=10) as r:
-            models = json.load(r)["data"]
-        args = next(m for m in models if m["id"] == sid)["status"]["args"]
+        args = self._router_args(sid)
         paths = [args[i + 1] for i, a in enumerate(args)
                  if a in ("--model", "--model-draft", "--mmproj", "--spec-draft-model")]
         return sum(int(s) for s in self.sh(["stat", "-L", "-f", "%z", *paths]).split()) / 1e9
 
     def model_file(self, sid: str) -> str:
-        """A large file that stands for where `sid` is stored, to read-test."""
-        if self.kind == "lmstudio":
-            folder = self.sh(["python3", "-c", LMSTUDIO_MODELS_DIR]).strip()
-            found = self.sh(["find", "-L", folder, "-type", "f", "-size", "+1G"]).splitlines()
-            if not found:
-                raise RuntimeError(f"no file over 1 GiB under {folder}")
-            return found[0]
-        with urllib.request.urlopen(f"{self.router}/v1/models", timeout=10) as r:
-            args = next(m for m in json.load(r)["data"] if m["id"] == sid)["status"]["args"]
+        args = self._router_args(sid)
         return args[args.index("--model") + 1]
 
-    def read_speed(self, path: str) -> dict:
-        """The volume `path` lives on and its uncached sequential read speed in MB/s."""
-        volume = self.sh(["df", "-P", path]).splitlines()[-1].split(None, 5)[-1]
-        return {"volume": volume, "read_mb_s": round(float(self.sh(["python3", "-c", READ_TEST, path])))}
-
-    def _lmstudio_models(self) -> list[dict]:
-        with urllib.request.urlopen(f"{self.router}/api/v1/models", timeout=10) as r:
-            return json.load(r)["models"]
-
-    def _lmstudio_post(self, route: str, body: dict) -> dict:
-        req = urllib.request.Request(f"{self.router}/api/v1/models/{route}", json.dumps(body).encode(),
-                                     {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=900) as r:
-            return json.load(r)
-
-    def unload_all(self) -> None:
-        """Unload every LM Studio model, so one model's weights never sit beside the next's."""
-        for m in self._lmstudio_models():
-            for inst in m.get("loaded_instances", []):
-                self._lmstudio_post("unload", {"instance_id": inst.get("id") or inst["identifier"]})
-
     def load_model(self, sid: str, ctx: int) -> float:
-        """Load `sid`; return seconds. Raises on failure.
-
-        llama.cpp: the router loads on first request and takes the context from the Llama
-        app's `ctx-size`, so `ctx` is unused. LM Studio: unload everything, then load at
-        exactly `ctx`.
-        """
-        if self.kind == "lmstudio":
-            self.unload_all()
-            t = time.time()
-            self._lmstudio_post("load", {"model": sid, "context_length": ctx})
-            return time.time() - t
-        body = json.dumps({"model": sid, "max_tokens": 1,
-                           "messages": [{"role": "user", "content": "hi"}]}).encode()
-        req = urllib.request.Request(f"{self.router}/v1/chat/completions", body,
-                                     {"Content-Type": "application/json"})
+        """The context comes from the Llama app's `ctx-size`, so `ctx` is not used."""
         t = time.time()
-        urllib.request.urlopen(req, timeout=900).read()
+        self._http("/v1/chat/completions", {"model": sid, "max_tokens": 1,
+                                            "messages": [{"role": "user", "content": "hi"}]}, timeout=900)
         return time.time() - t
 
     def kill_models(self) -> None:
@@ -248,17 +257,71 @@ class Target:
         SIGTERM and kept running. The `[l]` keeps the pattern from matching the remote
         shell that carries it as an argument, which would kill the ssh session instead.
         """
-        if self.kind == "lmstudio":
-            return self.unload_all()
         self.sh(["pkill", "-9", "-f", "[l]lama serve .*--alias"], check=False)
+
+
+class LMStudioTarget(Target):
+    """LM Studio, driven through its REST API rather than the `lms` CLI.
+
+    The REST routes are needed anyway for sizes and for loading at a given context, and
+    `lms` lives in a home-relative path that `sh` would quote so it no longer expands.
+    """
+    sets_context = True
+    discovered = True
+    storage_scope = "models folder"
+
+    def _models(self) -> list[dict]:
+        return self._http("/api/v1/models")["models"]
+
+    def _post(self, route: str, body: dict, timeout: int = 900) -> dict:
+        return self._http(f"/api/v1/models/{route}", body, timeout)
+
+    def unload_all(self, timeout: int = 900) -> None:
+        """Unload every model, so one model's weights never sit beside the next's."""
+        for m in self._models():
+            for inst in m.get("loaded_instances", []):
+                self._post("unload", {"instance_id": inst.get("id") or inst["identifier"]}, timeout)
+
+    def weights_gb(self, sid: str) -> float:
+        return next(m for m in self._models() if m["key"] == sid)["size_bytes"] / 1e9
+
+    @functools.cache
+    def _pool_file(self) -> str:
+        """The first large file under LM Studio's models folder, found once per run."""
+        folder = json.loads(self.sh(["sh", "-c", "cat ~/.lmstudio/settings.json"]))["downloadsFolder"]
+        found = self.sh(["find", "-L", folder, "-type", "f", "-size", "+1G"]).splitlines()
+        if not found:
+            raise RuntimeError(f"no file over 1 GiB under {folder}")
+        return found[0]
+
+    def model_file(self, sid: str) -> str:
+        """LM Studio does not say where a model lives and its folder can mix volumes through
+        symlinks, so this stands for the pool, not for `sid`; the record says so (`scope`)."""
+        return self._pool_file()
+
+    def load_model(self, sid: str, ctx: int) -> float:
+        self.unload_all()
+        t = time.time()
+        self._post("load", {"model": sid, "context_length": ctx})
+        return time.time() - t
+
+    def kill_models(self) -> None:
+        """Unload through the API, but bounded: this runs when the machine is swapping, which is
+        when an HTTP call is least likely to return, and the sweep must still abort."""
+        try:
+            self.unload_all(timeout=5)
+        except Exception:
+            pass
+
+    def release(self) -> None:
+        self.unload_all()
 
 
 def wait_while_paused(pause_file: Path, t: Target) -> None:
     """Between models: if `pause_file` exists, release the drive and block until it is gone."""
     if not pause_file.exists():
         return
-    if t.kind == "lmstudio":
-        t.unload_all()
+    t.release()
     print(f"paused (nothing is loading); remove {pause_file} to continue", flush=True)
     while pause_file.exists():
         time.sleep(5)
@@ -274,8 +337,8 @@ def target_for(cfg: dict, provider: str) -> Target:
     url = urlparse(cfg["providers"][provider]["settings"]["baseURL"])
     host = None if url.hostname in LOOPBACK else url.hostname
     # `lmstudio` is opencode's built-in id for LM Studio; any other provider here is a llama.cpp router.
-    return Target(provider, f"{url.scheme}://{url.netloc}", host,
-                  "lmstudio" if provider == "lmstudio" else "llama.cpp")
+    engine = LMStudioTarget if provider == "lmstudio" else LlamaTarget
+    return engine(provider, f"{url.scheme}://{url.netloc}", host)
 
 
 # --------------------------------------------------------------------------- processes
@@ -323,7 +386,10 @@ def start_watchdog(t: Target, floor: int) -> None:
             except RuntimeError:
                 continue  # a dropped ssh connection must not end the watchdog
             if low:
-                t.kill_models()
+                try:
+                    t.kill_models()
+                except Exception:
+                    pass  # the sweep must still abort whatever the unload did
                 kill_running()
                 print(f"WATCHDOG: free memory under {floor}%, killed model server; aborting",
                       file=sys.stderr, flush=True)
@@ -438,19 +504,20 @@ TASKS = {
 
 def run_task(t: Target, key: str, name: str, timeout: int) -> dict:
     task = TASKS[name]
-    with tempfile.TemporaryDirectory(prefix=f"ocb-{key}-{name}-") as d:
+    # LM Studio model keys hold slashes, which would make the prefix a path into a missing directory.
+    with tempfile.TemporaryDirectory(prefix=f"ocb-{key.replace('/', '_')}-{name}-") as d:
         root = Path(d)
         w(root, task.files)
-        start = time.time()
-        # A fresh `--standalone` server can answer before it has discovered LM Studio's models,
-        # which fail instantly with `provider.no-route`. Retry until discovery lands, timing
-        # only the attempt that counts. The alternative, opencode's background service, is the
-        # desktop app's own server: it would put benchmark sessions in the user's app.
+        # A fresh `--standalone` server can answer before it is ready to route to LM Studio's
+        # models, which fail instantly with `provider.no-route`, even when the config lists them
+        # (1 run in 4 in a test). Retry, timing only the attempt that counts. The alternative,
+        # opencode's background service, is the desktop app's own server: it would put
+        # benchmark sessions in the user's app.
         for retries in range(8):
             start = time.time()
             code, out = run(["opencode", "run", "--standalone", "--auto", "--format", "json",
                              "-m", f"{t.provider}/{key}", task.prompt], root, timeout)
-            if t.kind != "lmstudio" or "provider.no-route" not in out:
+            if not t.discovered or "provider.no-route" not in out:
                 break
             time.sleep(3)
         wall = time.time() - start
@@ -477,8 +544,9 @@ def main() -> None:
                     help="while this file exists, wait between models with nothing loaded (default: %(default)s)")
     ap.add_argument("--storage-only", action="store_true",
                     help="measure each model's storage read speed, print it, and exit without benchmarking")
-    ap.add_argument("--lm-ctx", type=int, default=65536,
-                    help="context length to load LM Studio models with (default: %(default)s)")
+    ap.add_argument("--lm-ctx", type=int,
+                    help="context length to load LM Studio models with (default: each model's "
+                         "`limit.context` in the opencode config, so the two cannot disagree)")
     ap.add_argument("--max-gb", type=float,
                     help="refuse to load a model whose files exceed this; 0 = off "
                          "(default: 26 for a local router, off for a remote one)")
@@ -489,8 +557,33 @@ def main() -> None:
 
     cfg = load_config()
     t = target_for(cfg, a.provider)
-    # LM Studio's models are discovered by opencode, so the config may not list them: the key is the id.
-    models = cfg["providers"][a.provider].get("models", {})
+    models = cfg["providers"][a.provider].get("models", {})  # a model the config omits is used by its key
+
+    def sid_of(key: str) -> str:
+        return models.get(key, {}).get("modelID", key)
+
+    def ctx_of(key: str) -> int:
+        return a.lm_ctx or models.get(key, {}).get("limit", {}).get("context", 65536)
+
+    speeds: dict[str, dict] = {}  # volume -> read speed, measured once per volume per run
+
+    def storage_of(sid: str) -> dict:
+        try:
+            f = t.model_file(sid)
+            vol = t.volume_of(f)
+            if vol not in speeds:
+                speeds[vol] = {"volume": vol, "read_mb_s": t.read_speed(f), "scope": t.storage_scope}
+            return speeds[vol]
+        except Exception as e:  # a failed measurement must not stop the benchmark
+            return {"error": str(e)}
+
+    if a.storage_only:
+        for key in a.models:
+            print(f"{key:40s} {storage_of(sid_of(key))}")
+        return
+
+    # The safeguards exist because a model too big for a laptop freezes its display; a remote
+    # server nobody sits at is allowed to struggle, so they default to off there.
     local = t.host is None
     max_gb = a.max_gb if a.max_gb is not None else (26.0 if local else 0)
     min_free = a.min_free_pct if a.min_free_pct is not None else (20 if local else 0)
@@ -504,33 +597,19 @@ def main() -> None:
     def save() -> None:
         a.out.write_text(json.dumps(results, indent=1))
 
-    speeds: dict[str, dict] = {}  # volume -> read speed, measured once per volume per run
-
-    def storage_of(sid: str) -> dict:
-        try:
-            f = t.model_file(sid)
-            vol = t.sh(["df", "-P", f]).splitlines()[-1].split(None, 5)[-1]
-            if vol not in speeds:
-                speeds[vol] = t.read_speed(f)
-            return speeds[vol]
-        except Exception as e:  # a failed measurement must not stop the benchmark
-            return {"error": str(e)}
-
     for key in a.models:
         todo = [n for n in a.tasks if not (a.skip_done and (a.provider, key, n) in done)]
-        if not todo and not a.storage_only:
+        if not todo:
             continue
         wait_while_paused(a.pause_file, t)
-        sid = models.get(key, {}).get("modelID", key)
+        sid = sid_of(key)
         storage = storage_of(sid)
-        if a.storage_only:
-            print(f"{key:40s} {storage}")
-            continue
+        ctx = ctx_of(key)
         try:
             if max_gb and (gb := t.weights_gb(sid)) > max_gb:
                 print(f"{key}: skipped, {gb:.1f} GB of weights exceeds --max-gb {max_gb:g}", file=sys.stderr)
                 continue
-            load_s = t.load_model(sid, a.lm_ctx)
+            load_s = t.load_model(sid, ctx)
         except Exception as e:  # a model that will not even load is a result too
             print(f"{key}: LOAD FAILED: {e}", file=sys.stderr)
             results += [{"provider": a.provider, "model": key, "task": n, "ok": False,
@@ -543,8 +622,8 @@ def main() -> None:
             rec = run_task(t, key, n, a.timeout)
             rec["load_s"] = round(load_s, 1)
             rec["storage"] = storage
-            if t.kind == "lmstudio":
-                rec["ctx"] = a.lm_ctx
+            if t.sets_context:
+                rec["ctx"] = ctx
             results.append(rec)
             save()
             print(f"  {n:7s} {'PASS' if rec['ok'] else 'FAIL'} {rec['wall_s']:6.0f}s"
