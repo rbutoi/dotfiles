@@ -10,20 +10,11 @@
     // model's maximum context (usually 262144) rather than what LM Studio loaded it with.
     // So they are listed: `limit.context` is the context to load them at, set with
     // `lms load -c 65536`; LM Studio's own default would load at a different size.
-    // Skipped: gemma-3-4b (no tool use), qwen3.8-27b@8bit (same weights as qwen/qwen3.8-27b).
+    // Skipped: gemma-3-4b (no tool use), qwen3.8-27b@8bit (same weights as qwen/qwen3.8-27b),
+    // d3-mini-mlx and d3-flash-mlx (decision models, not chat models: they do not load as one).
     "lmstudio": {
       "settings": { "baseURL": "http://radus-mac-studio.local:1234/v1" },
       "models": {
-        "d3-flash-mlx": {
-          "name": "D3 Flash (bf16, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "d3-mini-mlx": {
-          "name": "D3 Mini (bf16, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
         "google/gemma-4-26b-a4b-qat": {
           "name": "Gemma 4 26B A4B QAT (4bit, mlx)",
           "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
