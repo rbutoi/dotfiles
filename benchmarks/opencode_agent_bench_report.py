@@ -69,6 +69,8 @@ PAIRS = [
      "Same weights, different result: one LM Studio run printed its raw tool call as text, another stopped before running the tests."),
     ("Gemma 4 31B", ("mac-studio-llama", "gemma-4-31b", "GGUF Q8, DFlash draft"), ("google/gemma-4-31b-qat", "GGUF Q4_0 (QAT)"),
      "Different quantisations, so only roughly comparable; both take a quarter of an hour."),
+    ("Gemma 4 26B-A4B", ("mac-studio-llama", "gemma-4-26b-a4b", "GGUF Q8, DFlash draft"), ("google/gemma-4-26b-a4b-qat", "MLX 4-bit (QAT)"),
+     "The engine and the quantisation both differ, so this does not say which mattered. The Q8 build on llama.cpp wrote one tool call as text and looped on another task; the 4-bit MLX build passed everything."),
 ]
 
 # ---- prose, shared by both outputs ----------------------------------------------------------------
