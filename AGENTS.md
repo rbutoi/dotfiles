@@ -103,8 +103,11 @@ runs it at, which is pinned in `.config/llama/models.user.ini`. Change them toge
 a limit above the server's window fails mid-session instead of compacting, and a window
 above what memory holds freezes the machine (a ~30 GB Q8 model did on the 48 GB laptop).
 The Mac Studio runs its own Llama app with its own `models.user.ini`, which is not tracked
-here; the `mac-studio-llama` provider's limits mirror it. `service.json`, opencode's
-background-service password, lives in `private-dots`, not here.
+here; the `mac-studio-llama` provider's limits mirror it, and LM Studio's models (listed in
+the `lmstudio` provider at the context to load them at) live on its external SSD. The Studio
+has no repo, so what was changed there is recorded in commit messages prefixed `studio:`
+(`git log --grep '^studio:'`). `service.json`, opencode's background-service password,
+lives in `private-dots`, not here.
 
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
 `.config/fish/conf.d`, `.config/fish/functions`, `.config/emacs`, `.config/zed`, and
