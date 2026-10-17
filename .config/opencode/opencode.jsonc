@@ -4,10 +4,112 @@
   // models starve the OS. Switch per session with /models or `-m llama-cpp/<key>`.
   "model": "llama-cpp/gpt-oss-20b",
   "providers": {
-    // LM Studio on the Mac Studio. opencode discovers its models itself (the built-in
-    // `lmstudio` provider reads /api/v1/models), so only the address is set.
+    // LM Studio on the Mac Studio. opencode can discover these itself (the built-in `lmstudio`
+    // provider reads /api/v1/models), but a fresh opencode process often answers before
+    // discovery finishes and fails with `provider.no-route`, and discovery reports each
+    // model's maximum context (usually 262144) rather than what LM Studio loaded it with.
+    // So they are listed: `limit.context` is the context to load them at, set with
+    // `lms load -c 65536`; LM Studio's own default would load at a different size.
+    // Skipped: gemma-3-4b (no tool use), qwen3.8-27b@8bit (same weights as qwen/qwen3.8-27b).
     "lmstudio": {
-      "settings": { "baseURL": "http://radus-mac-studio.local:1234/v1" }
+      "settings": { "baseURL": "http://radus-mac-studio.local:1234/v1" },
+      "models": {
+        "d3-flash-mlx": {
+          "name": "D3 Flash (bf16, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "d3-mini-mlx": {
+          "name": "D3 Mini (bf16, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "google/gemma-4-26b-a4b-qat": {
+          "name": "Gemma 4 26B A4B QAT (4bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "google/gemma-4-31b": {
+          "name": "Gemma 4 31B (4bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "google/gemma-4-31b-qat": {
+          "name": "Gemma 4 31B QAT (Q4_0, gguf)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "google/gemma-4-e2b": {
+          "name": "Gemma 4 E2B (8bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "google/gemma-4-e4b": {
+          "name": "Gemma 4 E4B (4bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "lfm2-24b-a2b-mlx": {
+          "name": "LFM2 24B A2B (8bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "lfm2.5-1.2b-instruct-mlx": {
+          "name": "LFM2.5 1.2B Instruct (8bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "meta/muse-glimmer": {
+          "name": "Muse Glimmer (Q4_K_M, gguf)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "mistralai/devstral-small-2-2512": {
+          "name": "Devstral Small 2 2512 (Q8_0, gguf)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "nvidia-nemotron-3-nano-30b-a3b-mlx": {
+          "name": "NVIDIA Nemotron 3 Nano 30B A3B (8bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "nvidia/nemotron-3-nano-omni": {
+          "name": "Nemotron 3 Nano Omni (Q8_0, gguf)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "openai/gpt-oss-20b": {
+          "name": "GPT-OSS 20B (MXFP4, mlx)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "prism-ml/bonsai-27b": {
+          "name": "Bonsai 27B (2bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "qwen/qwen3.8-27b": {
+          "name": "Qwen3.8 27B (8bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "qwen3-coder-next-mlx": {
+          "name": "Qwen3 Coder Next (4bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "qwen3.8-27b@mxfp8": {
+          "name": "Qwen3.8 27B (MXFP8, mlx)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        },
+        "zai-org/glm-4.7-flash": {
+          "name": "Glm 4.7 Flash (8bit, mlx)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 65536, "output": 16384 }
+        }
+      }
     },
 
     // Local llama.cpp router (the Llama app, `--models-max 1`), for when on the go. Only models
