@@ -1,12 +1,12 @@
 # Which local models can drive opencode, and how fast
 
-Partial: the LM Studio sweep has finished 14 of 17 models. Measured 2026-10-16 on a 48 GB MacBook and a 64 GB M1 Ultra Mac Studio. Raw numbers:
+Partial: the LM Studio sweep has finished 15 of 17 models. Measured 2026-10-16 on a 48 GB MacBook and a 64 GB M1 Ultra Mac Studio. Raw numbers:
 [`opencode-agent-bench.json`](opencode-agent-bench.json). Harness:
 [`opencode_agent_bench.py`](opencode_agent_bench.py) (its docstring explains the method and why).
 
 ## Answer so far
 
-**18 of 27 models finished all four tasks correctly.** Passing is easy; speed separates them.
+**19 of 28 models finished all four tasks correctly.** Passing is easy; speed separates them.
 
 - The same four tasks take between 1m, 21s and 1m, 42s on gpt-oss-20b and Qwen3.6-35B-A3B, and 16m, 58s on the dense Gemma 4 31B.
 - On the two models the 48 GB laptop can hold, it is about as fast as the Studio, so the Studio is for models that do not fit, not for speed.
@@ -65,6 +65,7 @@ models run at the context the Llama app pins in `~/.config/llama/models.user.ini
 | mistralai/devstral-small-2-2512 | ✓ 1m, 22s | ✓ 1m, 35s | ✓ 1m, 33s | ✓ 54s | 4/4 | 5m, 23s | 56s |
 | qwen/qwen3.8-27b | ✓ 1m, 56s | ✓ 2m, 32s | ✓ 2m, 42s | ✓ 1m, 39s | 4/4 | 8m, 49s | 40s |
 | prism-ml/bonsai-27b | ✓ 1m, 37s | ✓ 2m, 10s | ✓ 3m, 53s | ✓ 1m, 31s | 4/4 | 9m, 12s | 16s |
+| qwen3.8-27b@mxfp8 | ✓ 2m, 2s | ✓ 2m, 49s | ✓ 3m, 50s | ✓ 2m, 26s | 4/4 | 11m, 8s | 39s |
 | google/gemma-4-31b-qat | ✓ 3m, 51s | ✓ 4m, 14s | ✓ 3m, 16s | ✓ 3m, 45s | 4/4 | 15m, 5s | 46s |
 | meta/muse-glimmer | ✓ 2m, 17s | ✓ 3m, 52s | ✓ 6m, 46s | ✓ 2m, 49s | 4/4 | 15m, 44s | 40s |
 | google/gemma-4-e4b | ✓ 33s | ✓ 1m, 44s | ✓ 54s | ✗ 1m, 19s | 3/4 | 4m, 31s | 18s |
@@ -73,7 +74,11 @@ models run at the context the Llama app pins in `~/.config/llama/models.user.ini
 | nvidia/nemotron-3-nano-omni | ✓ 39s | ✓ 1m, 21s | ✗ 1m, 42s | ✗ 2m, 41s | 2/4 | 6m, 24s | 1m, 12s |
 | lfm2.5-1.2b-instruct-mlx | ✗ 40s | ✗ 4s | ✗ 2s | ✗ 3s | 0/4 | 49s | 5s |
 | lfm2-24b-a2b-mlx | ✗ 16s | ✗ 10s | ✗ 15s | ✗ 12s | 0/4 | 54s | 32s |
-| google/gemma-4-31b | did not load |  |  |  | 0/0 | | |  <!-- HTTP Error 500: Internal Server Error -->
+| google/gemma-4-31b | did not load |  |  |  | 0/0 | | | <!-- the model folder on the Studio was an incomplete download (1 of 4 weight shards missing) -->
+| qwen3-coder-next-mlx | did not load |  |  |  | 0/0 | | | <!-- the model folder on the Studio was an incomplete download (2 of 9 weight shards missing) -->
+
+- `google/gemma-4-31b` did not load: the model folder on the Studio was an incomplete download (1 of 4 weight shards missing).
+- `qwen3-coder-next-mlx` did not load: the model folder on the Studio was an incomplete download (2 of 9 weight shards missing).
 
 ## Same model, two engines
 
