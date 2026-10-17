@@ -108,8 +108,9 @@ above what memory holds freezes the machine (a ~30 GB Q8 model did on the 48 GB 
 The Mac Studio runs its own Llama app with its own `models.user.ini`, which is not tracked
 here; the `mac-studio-llama` provider's limits mirror it, and LM Studio's models (listed in
 the `lmstudio` provider at the context to load them at) live on its external SSD. The Studio
-has no repo, so what was changed there is recorded in commit messages prefixed `studio:`
-(`git log --grep '^studio:'`). `service.json`, opencode's background-service password,
+has no dotfiles repo, so its changes are recorded in commit messages here prefixed `studio:`
+(`git log --grep '^studio:'`) and in a small repo of its own, `~/studio-models` on the Studio
+(config copies with their history, scripts, and an inventory of every model and where it lives). `service.json`, opencode's background-service password,
 lives in `private-dots`, not here.
 
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
