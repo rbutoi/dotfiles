@@ -71,8 +71,13 @@ Everything else is checked by hand with the tools mise already installs:
   `wofi`, `xmonad`, `dunst`/`mako`, `pacman*`, `.config/systemd/`, `.mail/`, and most of
   `bin/`. Nearly all of it was last touched in a bulk 2023 import. Leave it alone unless
   the task is explicitly about it; don't sweep it into unrelated refactors.
-- `.local/bin/` is where new tooling goes (macOS-era, `#!/usr/bin/env -S uv run --script`).
-  `bin/` is the older Linux script collection, on `$PATH` via `~/bin`.
+- `.local/bin/` is where new tooling goes (macOS-era, `#!/usr/bin/env -S uv run --script`),
+  but only what you'd type at a shell. `bin/` is the older Linux script collection, on
+  `$PATH` via `~/bin`.
+- **A helper whose only caller is one program's config lives beside that config**, not on
+  `$PATH`, so it moves with the config it serves: `.config/tmux/scripts/` holds what
+  `tmux.conf` binds (e.g. `claude-resume`, `prefix r`). Reference it by its full
+  `~/.config/...` path.
 - `benchmarks/` holds one-off measurement studies (script, results JSON, write-up), not
   everyday tooling, so nothing there goes on `$PATH`; scripts are run by path. It is in
   `.dotignore` so `dot` never links it into `$HOME`.

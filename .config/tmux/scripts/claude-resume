@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Type the last `claude ... --resume <id>` line from this pane's scrollback onto
+# the pane's command line, ready to run.
+#
+# When a Claude Code session exits it prints "Resume this session with:" followed
+# by the exact command, including `--worktree "<name>"` when the session was
+# started in one -- and that flag is required to land back in the right worktree,
+# so the line is copied verbatim rather than rebuilt from a bare session id.
+#
+# Bound in tmux.conf as `prefix r`. It reads the scrollback with `capture-pane`
+# (-J joins lines the terminal wrapped, -S - reaches the top of the history)
+# instead of driving copy mode: copy-mode search only moves the cursor, and
+# getting the match back out (copy-selection, then paste-buffer) clobbers the
+# user's paste buffer for no gain.
+#
+# The match is anchored on `claude` at the start of the line, so the prompt echo
+# of the command that launched the session (`❯ claude --worktree ...`) is not
+# picked up -- only the printed hint, which is the one wanted. Nothing is
+# submitted: the line is typed without Enter so it can be reviewed first.
+
+set -euo pipefail
+
+pane=$1
+
+line=$(
+    tmux capture-pane -p -J -S - -t "$pane" \
+        | grep -E '^ *claude( .*)? --resume +[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12} *$' \
+        | tail -n 1 \
+        | sed -E 's/^ +//; s/ +$//' \
+        || true
+)
+
+if [ -z "$line" ]; then
+    tmux display-message "no 'claude --resume' line in this pane's scrollback"
+    exit 0
+fi
+
+# send-keys would feed copy mode's key table, not the shell, if the pane is
+# scrolled back.
+if [ "$(tmux display-message -p -t "$pane" '#{pane_in_mode}')" = 1 ]; then
+    tmux send-keys -t "$pane" -X cancel
+fi
+
+tmux send-keys -t "$pane" -l -- "$line"
