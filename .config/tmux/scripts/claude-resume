@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Type the last `claude ... --resume <id>` line from this pane's scrollback onto
-# the pane's command line, ready to run.
+# the pane's command line and run it.
 #
 # When a Claude Code session exits it prints "Resume this session with:" followed
 # by the exact command, including `--worktree "<name>"` when the session was
@@ -15,8 +15,7 @@
 #
 # The match is anchored on `claude` at the start of the line, so the prompt echo
 # of the command that launched the session (`❯ claude --worktree ...`) is not
-# picked up -- only the printed hint, which is the one wanted. Nothing is
-# submitted: the line is typed without Enter so it can be reviewed first.
+# picked up -- only the printed hint, which is the one wanted.
 
 set -euo pipefail
 
@@ -41,4 +40,6 @@ if [ "$(tmux display-message -p -t "$pane" '#{pane_in_mode}')" = 1 ]; then
     tmux send-keys -t "$pane" -X cancel
 fi
 
+# -l types the text literally, so Enter has to be a separate send-keys.
 tmux send-keys -t "$pane" -l -- "$line"
+tmux send-keys -t "$pane" Enter
