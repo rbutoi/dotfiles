@@ -27,7 +27,9 @@ Method notes:
   - The model is loaded by a 1-token request first, so `load_s` is reported apart from
     task time. The router runs `--models-max 1`, so switching models evicts the last.
   - Every run is `--standalone --auto` in its own temp dir: no shared background
-    service state, no permission prompts, and nothing outside the dir is touched.
+    service state, no permission prompts, and nothing outside the dir is touched. LM Studio's
+    models are discovered rather than listed, and a fresh private server is not always ready
+    to route to them (`provider.no-route`), so those runs retry until discovery lands.
   - The model can edit every file in its dir, tests included, so the harness owns a
     copy of each test (`Task.judge`) and writes it back over whatever is on disk just
     before the check. Otherwise deleting an assert would score as a pass.
@@ -440,13 +442,22 @@ def run_task(t: Target, key: str, name: str, timeout: int) -> dict:
         root = Path(d)
         w(root, task.files)
         start = time.time()
-        code, out = run(["opencode", "run", "--standalone", "--auto", "--format", "json",
-                         "-m", f"{t.provider}/{key}", task.prompt], root, timeout)
+        # A fresh `--standalone` server can answer before it has discovered LM Studio's models,
+        # which fail instantly with `provider.no-route`. Retry until discovery lands, timing
+        # only the attempt that counts. The alternative, opencode's background service, is the
+        # desktop app's own server: it would put benchmark sessions in the user's app.
+        for retries in range(8):
+            start = time.time()
+            code, out = run(["opencode", "run", "--standalone", "--auto", "--format", "json",
+                             "-m", f"{t.provider}/{key}", task.prompt], root, timeout)
+            if t.kind != "lmstudio" or "provider.no-route" not in out:
+                break
+            time.sleep(3)
         wall = time.time() - start
         w(root, task.judge)
         ok = task.check(root)
     return {"provider": t.provider, "model": key, "task": name, "ok": ok,
-            "wall_s": round(wall, 1), "timed_out": code is None, "exit": code,
+            "wall_s": round(wall, 1), "timed_out": code is None, "exit": code, "route_retries": retries,
             "tool_calls": len(re.findall(r'"type"\s*:\s*"tool', out)), "tail": out[-600:]}
 
 
