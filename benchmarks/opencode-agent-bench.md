@@ -1,12 +1,12 @@
 # Which local models can drive opencode, and how fast
 
-Partial: the LM Studio sweep has finished 10 of 17 models. Measured 2026-10-16 on a 48 GB MacBook and a 64 GB M1 Ultra Mac Studio. Raw numbers:
+Partial: the LM Studio sweep has finished 14 of 17 models. Measured 2026-10-16 on a 48 GB MacBook and a 64 GB M1 Ultra Mac Studio. Raw numbers:
 [`opencode-agent-bench.json`](opencode-agent-bench.json). Harness:
 [`opencode_agent_bench.py`](opencode_agent_bench.py) (its docstring explains the method and why).
 
 ## Answer so far
 
-**15 of 23 models finished all four tasks correctly.** Passing is easy; speed separates them.
+**18 of 27 models finished all four tasks correctly.** Passing is easy; speed separates them.
 
 - The same four tasks take between 1m, 21s and 1m, 42s on gpt-oss-20b and Qwen3.6-35B-A3B, and 16m, 58s on the dense Gemma 4 31B.
 - On the two models the 48 GB laptop can hold, it is about as fast as the Studio, so the Studio is for models that do not fit, not for speed.
@@ -59,17 +59,31 @@ models run at the context the Llama app pins in `~/.config/llama/models.user.ini
 
 | model | bugfix | spec | rename | debug | passed | total | load |
 |---|---|---|---|---|---|---|---|
+| nvidia-nemotron-3-nano-30b-a3b-mlx | ✓ 40s | ✓ 1m, 24s | ✓ 53s | ✓ 30s | 4/4 | 3m, 28s | 43s |
+| zai-org/glm-4.7-flash | ✓ 40s | ✓ 58s | ✓ 1m, 41s | ✓ 59s | 4/4 | 4m, 18s | 42s |
 | google/gemma-4-26b-a4b-qat | ✓ 30s | ✓ 1m, 27s | ✓ 1m, 34s | ✓ 56s | 4/4 | 4m, 27s | 26s |
 | mistralai/devstral-small-2-2512 | ✓ 1m, 22s | ✓ 1m, 35s | ✓ 1m, 33s | ✓ 54s | 4/4 | 5m, 23s | 56s |
+| qwen/qwen3.8-27b | ✓ 1m, 56s | ✓ 2m, 32s | ✓ 2m, 42s | ✓ 1m, 39s | 4/4 | 8m, 49s | 40s |
 | prism-ml/bonsai-27b | ✓ 1m, 37s | ✓ 2m, 10s | ✓ 3m, 53s | ✓ 1m, 31s | 4/4 | 9m, 12s | 16s |
 | google/gemma-4-31b-qat | ✓ 3m, 51s | ✓ 4m, 14s | ✓ 3m, 16s | ✓ 3m, 45s | 4/4 | 15m, 5s | 46s |
 | meta/muse-glimmer | ✓ 2m, 17s | ✓ 3m, 52s | ✓ 6m, 46s | ✓ 2m, 49s | 4/4 | 15m, 44s | 40s |
 | google/gemma-4-e4b | ✓ 33s | ✓ 1m, 44s | ✓ 54s | ✗ 1m, 19s | 3/4 | 4m, 31s | 18s |
 | openai/gpt-oss-20b | ✓ 18s | ✓ 26s | ✗ 20s | ✗ 9s | 2/4 | 1m, 14s | 30s |
 | google/gemma-4-e2b | ✓ 56s | ✓ 2m, 2s | ✗ 1m, 14s | ✗ 1m, 19s | 2/4 | 5m, 30s | 8s |
+| nvidia/nemotron-3-nano-omni | ✓ 39s | ✓ 1m, 21s | ✗ 1m, 42s | ✗ 2m, 41s | 2/4 | 6m, 24s | 1m, 12s |
 | lfm2.5-1.2b-instruct-mlx | ✗ 40s | ✗ 4s | ✗ 2s | ✗ 3s | 0/4 | 49s | 5s |
 | lfm2-24b-a2b-mlx | ✗ 16s | ✗ 10s | ✗ 15s | ✗ 12s | 0/4 | 54s | 32s |
 | google/gemma-4-31b | did not load |  |  |  | 0/0 | | |  <!-- HTTP Error 500: Internal Server Error -->
+
+## Same model, two engines
+
+| model | llama.cpp | LM Studio | faster | reading |
+|---|---|---|---|---|
+| Qwen3.8-27B | 4/4, 4m, 56s (GGUF Q8, MTP draft) | 4/4, 8m, 49s (MLX 8-bit) | llama.cpp 1.8× | llama.cpp is faster because it can speculate with an MTP draft and LM Studio cannot for this model. |
+| GLM-4.7-Flash | 4/4, 4m, 55s (GGUF Q8) | 4/4, 4m, 18s (MLX 8-bit) | about equal | Neither side has a draft model, and the times are close. |
+| Devstral Small 2 | 4/4, 5m, 45s (GGUF Q8) | 4/4, 5m, 23s (GGUF Q8) | about equal | The same file on both engines: a tie. |
+| gpt-oss-20b | 4/4, 1m, 42s (GGUF MXFP4) | 2/4, 1m, 14s (MLX MXFP4) | not comparable: different results | Same weights, different result: one LM Studio run printed its raw tool call as text, another stopped before running the tests. |
+| Gemma 4 31B | 4/4, 16m, 58s (GGUF Q8, DFlash draft) | 4/4, 15m, 5s (GGUF Q4_0 (QAT)) | about equal | Different quantisations, so only roughly comparable; both take a quarter of an hour. |
 
 ## Where the models live
 
@@ -83,6 +97,8 @@ Storage speed changes how long a model takes to load, not how fast it runs once 
 | Passport hard disk, USB 3 | 104 MB/s | 4m, 48s |
 | External SSD on a USB 2 cable | 33 MB/s | 15m, 9s |
 
+These are uncached reads of several gigabytes. The harness also records a 1 GiB read per run in `storage`, which can be served partly
+from memory when the file was read recently, so those per-run figures run high (1,670 MB/s against 620 to 690 measured for the SSD).
 The SSD's writes run at about 770 MB/s for the first 3 GiB and then about 125 MB/s once its fast cache fills.
 The Studio's internal disk was 95% full; moving LM Studio's 419 GiB of models to the SSD took it to 48%.
 
