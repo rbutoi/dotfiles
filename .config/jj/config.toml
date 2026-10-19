@@ -73,7 +73,14 @@ coalesce(
 # `format_short_signature`, hence this override rather than a template swap.
 # `jj show` / `jj describe` are unaffected — those use format_detailed_signature,
 # which keeps the full `Name <email>`.
-'format_short_signature(signature)' = 'coalesce(signature.email().local(), email_placeholder)'
+#
+# It also appends the signature's own date; the header's committer date follows,
+# so a row reads "radu 3 days ago / 2 hours ago". The header is the only builtin
+# caller and passes `commit.author()`, which is why this alias can carry the date.
+'format_short_signature(signature)' = '''
+coalesce(signature.email().local(), email_placeholder)
+++ " " ++ format_timestamp(signature.timestamp()) ++ " /"
+'''
 
 # [template-aliases]
 # # Overrides only the short layout used inside compact graphs (jj log)
