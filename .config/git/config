@@ -7,12 +7,7 @@
 ## core behavior
 
 [core]
-  # fsmonitor is deliberately not enabled globally: git spawns one detached daemon per repo
-  # *and per worktree* the first time any command runs there, and nothing reaps them. That
-  # includes throwaway clones (uv's git cache, elpaca sources), and they outlive the session
-  # that started them by days. It only pays off on large repos (~0.13s vs ~0.4s `git status`
-  # at 10k files, no difference at 500), so enable it per repo with `git config
-  # core.fsmonitor true` or from config.local instead.
+  fsmonitor = true
   # untrackedCache = true
   # pager = delta  # breaks magit C-RET; https://github.com/dandavison/delta
 [init]
