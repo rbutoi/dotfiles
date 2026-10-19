@@ -127,6 +127,28 @@ new_repo_behind_origin() {
   [ -z "$(ls -A "$BATS_TEST_TMPDIR" | grep '\.removing-')" ]
 }
 
+@test "jj repo: removing leaves no mise config in the renamed directory, wherever mise would read one" {
+  repo=$(new_repo)
+  ws=$(create_in "$repo" feat)
+  # A shell left standing in the renamed directory runs mise there, and mise fails on a config it
+  # has not trusted at that path. A stub `rm` keeps the directory around to inspect.
+  mkdir -p "$ws/.config/mise/conf.d" "$ws/mise/conf.d" "$ws/.mise/conf.d" "$BATS_TEST_TMPDIR/stub"
+  printf '#!/bin/sh\nexit 0\n' >"$BATS_TEST_TMPDIR/stub/rm" && chmod +x "$BATS_TEST_TMPDIR/stub/rm"
+  for f in mise.toml .mise.toml mise.local.toml .config/mise.toml \
+    .config/mise/config.toml .config/mise/config.local.toml .config/mise/conf.d/x.toml \
+    mise/config.toml mise/conf.d/x.toml .mise/config.toml .mise/conf.d/x.toml; do
+    printf '[env]\nFOO = "1"\n' >"$ws/$f"
+  done
+  printf 'keep\n' >"$ws/mise/notes.txt"
+  (cd "$ws" && jj commit -m 'tool configs' >/dev/null 2>&1)
+  run bash -c 'jq -n --arg p "$1" '"'"'{hook_event_name:"WorktreeRemove",worktree_path:$p}'"'"' | env HOME="$2" PATH="$3:$PATH" "$4"' _ "$ws" "$home" "$BATS_TEST_TMPDIR/stub" "$hook"
+  [ "$status" -eq 0 ]
+  trash=$(ls -d "$BATS_TEST_TMPDIR"/.*.removing-* | head -1)
+  [ -z "$(find "$trash" -name '*.toml' -not -path '*/.jj/*' -not -path '*/.git/*')" ]
+  # Only the configs go; the rest of the directory is left for the background delete.
+  [ -f "$trash/mise/notes.txt" ]
+}
+
 @test "jj repo: a repo path containing spaces" {
   repo=$(new_repo 'my repo')
   ws=$(create_in "$repo" feat)

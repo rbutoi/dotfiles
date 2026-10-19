@@ -99,6 +99,10 @@ Deleting the directory is instant from the caller's side: it is renamed out of t
 finishes in the background, because a workspace with `node_modules` can take tens of seconds to delete.
 If that background delete is killed, a `.<name>.removing-<pid>` directory is left beside the repo.
 
+Before the rename-and-delete finishes, the workspace's mise configs (`mise.toml`, `.config/mise/`,
+`mise/`, `.mise/`, including `conf.d/`) are deleted from the renamed directory. A session's shell can
+be left standing there, and mise fails every command on a config it has not trusted at the new path.
+
 Removal itself (`ExitWorktree`) asks a narrower question than `prune`: whether `@` would be lost,
 since committed work stays reachable after `forget`. A non-empty `@` that is already in the main line,
 or already in trunk, loses nothing, so it may go; a stale workspace is refused with jj's own hint.

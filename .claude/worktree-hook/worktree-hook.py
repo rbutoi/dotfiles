@@ -13,6 +13,7 @@ elsewhere, `land [<workspace>]` folds one's work into `default` and removes it, 
 SessionStart hook that says in one line when there are any finished ones.
 """
 import functools
+import glob
 import json
 import os
 import re
@@ -27,6 +28,19 @@ BRANCH_PREFIX = "worktree-"
 # `prune` and the session-start nudge leave a workspace alone this long after its last change, so one
 # just made (which has nothing unique either) is never offered for removal. Seconds; tests set it to 0.
 IDLE_SECONDS = int(os.environ.get("WORKTREE_HOOK_IDLE_SECONDS", "900"))
+
+
+# Where mise looks for a config in a directory, relative to it. A config that is not trusted at its
+# path makes mise fail outright, so each of these has to go from a directory that is about to be
+# deleted (see `discard`). Environment-specific variants (`mise.dev.toml`) are only read when
+# MISE_ENV selects them, and `.tool-versions` is not trust-gated, so neither is listed.
+MISE_CONFIGS = (
+    "mise.toml", ".mise.toml", "mise.local.toml", ".mise.local.toml",
+    ".config/mise.toml",
+    ".config/mise/config*.toml", ".config/mise/conf.d/*.toml",
+    "mise/config*.toml", "mise/conf.d/*.toml",
+    ".mise/config*.toml", ".mise/conf.d/*.toml",
+)
 
 
 class Fail(Exception):
@@ -237,6 +251,15 @@ def discard(path):
     parent, base = os.path.split(path.rstrip(os.sep))
     trash = os.path.join(parent, ".%s.removing-%d" % (base, os.getpid()))
     os.rename(path, trash)
+    # A session's shell can be left standing in the renamed directory until its cwd is reset, and
+    # mise refuses to read a config it has not trusted at that new path, so every hook that fires in
+    # the meantime fails with "not trusted". Without a config there, mise reads none and carries on.
+    for pattern in MISE_CONFIGS:
+        for config in glob.glob(os.path.join(glob.escape(trash), pattern)):
+            try:
+                os.remove(config)
+            except OSError:
+                pass
     subprocess.Popen(["rm", "-rf", trash], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
 
