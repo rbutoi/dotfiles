@@ -63,6 +63,7 @@ import shutil
 import subprocess
 import sys
 from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from functools import cached_property
@@ -174,6 +175,7 @@ class Branch:
     name: str  # "" for a detached HEAD
     tip: str
     ahead: int  # commits not in the default branch
+    date: datetime  # the tip's commit date, which the lists are sorted by
     finished: bool = False
     reason: str = ""
     pr: dict | None = None  # the PR the verdict rests on, shown beside the name
@@ -185,6 +187,8 @@ class Plan:
     keep: list[tuple[Worktree, Branch]] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)  # registrations whose directory is gone
     branches: list[Branch] = field(default_factory=list)
+    # A removed worktree's leftover `worktree-<name>` branch, listed with it rather than with the branches.
+    companions: dict[Path, Branch] = field(default_factory=dict)
 
 
 def find_repo() -> Repo:
@@ -235,7 +239,7 @@ def start_pr_lookup(repo: Repo) -> PrLookup:
         # A JSON string literal is a valid GraphQL one, so json.dumps quotes any branch name.
         fields = " ".join(
             f"b{j}: pullRequests(headRefName: {json.dumps(n)}, states: [OPEN, CLOSED, MERGED], first: 20)"
-            " { nodes { number state url headRefOid isCrossRepository } }" for j, n in enumerate(batch))
+            " { nodes { number title state url headRefOid isCrossRepository changedFiles additions deletions } }" for j, n in enumerate(batch))
         query = f"query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {fields} }} }}"
         args = ["gh", "api", "graphql", "--hostname", host, "-f", f"owner={owner}", "-f", f"name={name}",
                 "-f", f"query={query}"]
@@ -324,11 +328,12 @@ def plan(repo: Repo, pr_lookup: PrLookup, holders: Future) -> Plan:
     main, *others = list_worktrees(repo)
 
     branches: dict[str, Branch] = {}
-    fmt = f"%(refname:short) %(objectname) %(ahead-behind:{repo.default})"
+    fmt = f"%(refname:short) %(objectname) %(committerdate:unix) %(ahead-behind:{repo.default})"
     for line in repo.out("for-each-ref", f"--format={fmt}", "refs/heads/").splitlines():
-        name, tip, ahead, _ = line.rsplit(" ", 3)
-        branches[name] = Branch(name, tip, int(ahead))
-    detached = {wt.path: Branch("", wt.head, int(repo.out("rev-list", "--count", f"{repo.default}..{wt.head}")))
+        name, tip, date, ahead, _ = line.rsplit(" ", 4)
+        branches[name] = Branch(name, tip, int(ahead), datetime.fromtimestamp(int(date)))
+    detached = {wt.path: Branch("", wt.head, int(repo.out("rev-list", "--count", f"{repo.default}..{wt.head}")),
+                                datetime.fromtimestamp(int(repo.out("show", "-s", "--format=%ct", wt.head))))
                 for wt in others if wt.branch is None}
 
     everything = [*branches.values(), *detached.values()]
@@ -362,7 +367,15 @@ def plan(repo: Repo, pr_lookup: PrLookup, holders: Future) -> Plan:
         else:
             result.remove.append((wt, b))
 
-    result.branches = sorted((b for n, b in branches.items() if n not in blocked), key=lambda b: b.name)
+    # Newest first.
+    result.branches = sorted((b for n, b in branches.items() if n not in blocked), key=lambda b: b.date, reverse=True)
+    for trees in result.remove, result.keep:
+        trees.sort(key=lambda t: t[1].date, reverse=True)
+    # A worktree is created on `worktree-<name>`, which stays behind once it switches to a real branch.
+    for wt, _ in result.remove:
+        b = branches.get(f"worktree-{wt.path.name}")
+        if b and b.finished and b.name not in blocked and b.name != wt.branch:
+            result.companions[wt.path] = b
     return result
 
 
@@ -373,10 +386,18 @@ def plain(text: str) -> Cell:
     return text, text
 
 
+TITLE_WIDTH = 40
+
+
+def date_cell(date: datetime) -> Cell:
+    # The day stops mattering once it is a past year's.
+    return plain(f"{date:%b} {date.day}" if date.year == datetime.now().year else f"{date:%b %Y}")
+
+
 def pr_cells(pr: dict | None) -> list[Cell]:
-    """The PR number, linked, and its state; leading the row since branch names run long."""
+    """The PR number, linked, its state, title and size; leading the row since branch names run long."""
     if not pr:
-        return [plain(""), plain("")]
+        return [plain(""), plain(""), plain(""), plain("")]
     if not _TTY:
         # OSC-8 only renders on a terminal; piped output gets the URL itself.
         link = plain(pr["url"])
@@ -385,14 +406,21 @@ def pr_cells(pr: dict | None) -> list[Cell]:
         # ST-terminated (ESC \): ghostty ignores the BEL-terminated OSC-8 form.
         # Blue marks it as clickable, since terminals draw OSC-8 text like any other.
         link = (text, f"\033]8;;{pr['url']}\033\\{BLUE}{text}{RESET}\033]8;;\033\\")
-    return [link, plain(pr["state"].lower())]
+    title = pr["title"]
+    if len(title) > TITLE_WIDTH:
+        title = title[: TITLE_WIDTH - 1].rstrip() + "…"
+    files = f"{pr['changedFiles']} file{'' if pr['changedFiles'] == 1 else 's'}"
+    added, deleted = f"+{pr['additions']}", f"-{pr['deletions']}"
+    size = (f"{files} {added} {deleted}", f"{files} {GREEN}{added}{RESET} {RED}{deleted}{RESET}")
+    return [link, plain(pr["state"].lower()), plain(title), size]
 
 
-def section(title: str, rows: list[list[Cell]], collapsed: bool = False) -> None:
+def section(title: str, rows: list[list[Cell]], count: int | None = None, collapsed: bool = False) -> None:
     """Rows as aligned columns, the last (the reason) dimmed; a column empty in every row is dropped."""
     if not rows:
         return
-    print(f"{BOLD}{title} ({len(rows)}){RESET}" + (f"  {DIM}-v lists them{RESET}" if collapsed else ""))
+    n = len(rows) if count is None else count
+    print(f"{BOLD}{title} ({n}){RESET}" + (f"  {DIM}-v lists them{RESET}" if collapsed else ""))
     if collapsed:
         return
     widths = [max(len(row[i][0]) for row in rows) for i in range(len(rows[0]))]
@@ -405,13 +433,21 @@ def section(title: str, rows: list[list[Cell]], collapsed: bool = False) -> None
 
 def show(p: Plan, verbose: bool) -> None:
     def tree_rows(trees: list[tuple[Worktree, Branch]]) -> list[list[Cell]]:
-        return [[*pr_cells(b.pr), plain(wt.path.name), plain(wt.branch or "detached"), plain(b.reason)]
-                for wt, b in trees]
+        rows = []
+        for wt, b in trees:
+            rows.append([date_cell(b.date), *pr_cells(b.pr), plain(wt.path.name), plain(wt.branch or "detached"),
+                         plain(b.reason)])
+            if c := p.companions.get(wt.path):
+                rows.append([date_cell(c.date), *pr_cells(c.pr), plain(""), plain(c.name), plain(c.reason)])
+        return rows
+
+    paired = {c.name for c in p.companions.values()}
 
     def branch_rows(finished: bool) -> list[list[Cell]]:
-        return [[*pr_cells(b.pr), plain(b.name), plain(b.reason)] for b in p.branches if b.finished == finished]
+        return [[date_cell(b.date), *pr_cells(b.pr), plain(b.name), plain(b.reason)]
+                for b in p.branches if b.finished == finished and b.name not in paired]
 
-    section("Worktrees to remove", tree_rows(p.remove))
+    section("Worktrees to remove", tree_rows(p.remove), count=len(p.remove))
     section("Stale worktree registrations to prune", [[plain(line)] for line in p.stale])
     section("Branches to delete", branch_rows(True))
     # Kept worktrees are always listed: each one is a directory still on disk, and
