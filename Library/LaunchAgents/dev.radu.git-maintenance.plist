@@ -11,7 +11,7 @@
   EnvironmentVariables adds to the gui/$UID domain environment rather than
   replacing it, so SSH_AUTH_SOCK is still inherited and ssh remotes authenticate.
   PATH has to be set explicitly: launchd jobs get a bare one, and the
-  `#!/usr/bin/env -S uv run --script` shebang has to find uv. mise's shims dir is
+  script's `uv run` shebang has to find uv. mise's shims dir is
   used rather than a pinned install path so it survives uv upgrades.
 -->
 <plist version="1.0">
