@@ -91,6 +91,32 @@ nudge_in() { jq -n --arg cwd "$1" '{cwd:$cwd}' | env HOME="$home" "$hook" nudge;
 # `land` as the user runs it: <dir> <workspace?>.
 land_in() { (cd "$1" && env HOME="$home" "$hook" land "${@:2}"); }
 
+# dev_server_in <dir>: start a stand-in `pnpm dev` there in the background, which starts a child of
+# its own the way pnpm starts Vite, and print "<pid> <child pid>". `/bin/sh <path>/pnpm dev` is the
+# command line ps shows, so it is matched the way a real one is.
+dev_server_in() {
+  local bin="$BATS_TEST_TMPDIR/bin" pid child i
+  mkdir -p "$bin"
+  printf '#!/bin/sh\nsleep 300 &\nwait\n' >"$bin/pnpm"
+  chmod +x "$bin/pnpm"
+  (cd "$1" && exec "$bin/pnpm" dev >/dev/null 2>&1) &
+  pid=$!
+  for i in $(seq 50); do
+    child=$(pgrep -P "$pid" sleep) && break
+    sleep 0.1
+  done
+  printf '%s %s' "$pid" "$child"
+}
+
+# Has <pid> exited? A zombie has: it is only waiting for its parent to read its status. `|| true`
+# because ps exits 1 for a pid that no longer exists, which under bats' `set -e` would end the test
+# instead of answering yes.
+gone() {
+  local state
+  state=$(ps -o stat= -p "$1" 2>/dev/null || true)
+  [ -z "$state" ] || [[ "$state" == Z* ]]
+}
+
 # jj reads <dir> without complaint, which it does not for a stale workspace.
 assert_not_stale() {
   run env -C "$1" jj --no-pager st

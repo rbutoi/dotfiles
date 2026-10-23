@@ -133,9 +133,18 @@ What it refuses, before changing anything:
 A landing that conflicts with what `default` has gained is undone (`jj undo`) and the workspace left
 exactly as it was: rebase it in the workspace, resolve the conflicts there, and land again.
 
-Unlike `prune`, it does not check for processes running in the workspace. Landing is deliberate and
+Unlike `prune`, it does not refuse a workspace that something is running in. Landing is deliberate and
 usually run from inside the workspace being removed, so the shell's own directory is gone afterwards;
 it prints where `default` is.
+
+**It stops the workspace's dev servers first, without asking.** A server is a package manager running
+its `dev` script (`pnpm dev`, `npm run dev`, `yarn dev`, `bun run dev`) whose working directory is
+inside the workspace. It and everything it started get SIGTERM, then SIGKILL after five seconds, and
+each one stopped is named in the output. Landing is the request to be done with the workspace, and a
+server left running keeps writing into the deleted directory: Vite recreates `.vite/` there, so the
+workspace comes back as debris. Nothing else is touched. A shell, an editor or a Claude session in the
+workspace keeps running, as does a server in `default`, and the servers are stopped only once the
+landing has held, so a refused or undone one leaves them running.
 
 ## Tests
 

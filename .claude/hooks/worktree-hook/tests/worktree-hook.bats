@@ -700,6 +700,64 @@ new_repo_behind_origin() {
   [ -z "$(ws_named "$repo" feat)" ]
 }
 
+@test "land: stops a dev server running in the workspace, and what it started" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  read -r pid child <<<"$(dev_server_in "$ws")"
+  [ -n "$child" ]
+  run land_in "$ws"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"/pnpm dev\` (pid $pid), running in"* ]]
+  [[ "$output" == *"landed 1 commit from 'feat'"* ]]
+  gone "$pid"
+  gone "$child"
+  [ ! -d "$ws" ]
+}
+
+@test "land: stops the dev server of a workspace whose work is already in the main line" {
+  repo=$(new_repo)
+  ws=$(finished_ws "$repo" feat 1)
+  read -r pid child <<<"$(dev_server_in "$ws")"
+  run land_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"(pid $pid)"* ]]
+  gone "$pid"
+  gone "$child"
+}
+
+@test "land: leaves running what is not the workspace's dev server" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  # Another process in the workspace, standing in for a shell or an editor, and a dev server that
+  # belongs to default rather than to the workspace.
+  (cd "$ws" && exec sleep 300 >/dev/null 2>&1) &
+  other=$!
+  read -r main_pid main_child <<<"$(dev_server_in "$repo")"
+  run land_in "$ws"
+  run gone "$other"
+  other_gone=$status
+  run gone "$main_pid"
+  main_gone=$status
+  kill "$other" "$main_pid" "$main_child" 2>/dev/null
+  [ "$other_gone" -ne 0 ]
+  [ "$main_gone" -ne 0 ]
+}
+
+@test "land: a conflicting landing leaves the workspace's dev server running" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  (cd "$ws" && printf 'theirs\n' >a.txt && jj commit -m 'ws edits a' >/dev/null 2>&1)
+  (cd "$repo" && printf 'mine\n' >a.txt && jj commit -m 'default edits a' >/dev/null 2>&1)
+  read -r pid child <<<"$(dev_server_in "$ws")"
+  run land_in "$ws"
+  landed=$status
+  run gone "$pid"
+  server_gone=$status
+  kill "$pid" "$child" 2>/dev/null
+  [ "$landed" -ne 0 ]
+  [ "$server_gone" -ne 0 ]
+}
+
 @test "land: a workspace can be named from default" {
   repo=$(new_repo)
   ws=$(new_ws "$repo" feat 1)
