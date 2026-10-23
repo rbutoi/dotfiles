@@ -12,9 +12,9 @@ In `~/.claude/settings.json`, one entry per event:
 
 ```json
 "hooks": {
-  "WorktreeCreate": [{"hooks": [{"type": "command", "command": "$HOME/.claude/worktree-hook/worktree-hook.py"}]}],
-  "WorktreeRemove": [{"hooks": [{"type": "command", "command": "$HOME/.claude/worktree-hook/worktree-hook.py"}]}],
-  "SessionStart":   [{"hooks": [{"type": "command", "command": "$HOME/.claude/worktree-hook/worktree-hook.py nudge", "timeout": 10}]}]
+  "WorktreeCreate": [{"hooks": [{"type": "command", "command": "$HOME/.claude/hooks/worktree-hook/worktree-hook.py"}]}],
+  "WorktreeRemove": [{"hooks": [{"type": "command", "command": "$HOME/.claude/hooks/worktree-hook/worktree-hook.py"}]}],
+  "SessionStart":   [{"hooks": [{"type": "command", "command": "$HOME/.claude/hooks/worktree-hook/worktree-hook.py nudge", "timeout": 10}]}]
 }
 ```
 

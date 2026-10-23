@@ -194,7 +194,7 @@ class Plan:
 def find_repo() -> Repo:
     here = Path.cwd()
     if shutil.which("jj") and run(["jj", "root"], here, check=False).returncode == 0:
-        die("this is a jj repo; use ~/.claude/worktree-hook/worktree-hook.py prune")
+        die("this is a jj repo; use ~/.claude/hooks/worktree-hook/worktree-hook.py prune")
     common = run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], here).stdout.strip()
     # The main worktree owns the common dir; running everything from there means
     # removing the worktree this was started in cannot pull the cwd out from under git.
