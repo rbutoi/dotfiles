@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -28,6 +29,12 @@ BRANCH_PREFIX = "worktree-"
 # `prune` and the session-start nudge leave a workspace alone this long after its last change, so one
 # just made (which has nothing unique either) is never offered for removal. Seconds; tests set it to 0.
 IDLE_SECONDS = int(os.environ.get("WORKTREE_HOOK_IDLE_SECONDS", "900"))
+
+
+# The package managers whose `dev` script `land` stops in a workspace before deleting it
+# (`stop_dev_servers`), and how long a stopped one gets to exit on SIGTERM before SIGKILL, in seconds.
+PACKAGE_MANAGERS = ("pnpm", "npm", "yarn", "bun")
+STOP_GRACE_SECONDS = 5
 
 
 # Where mise looks for a config in a directory, relative to it. A config that is not trusted at its
@@ -181,11 +188,106 @@ def busy_dirs():
     return [line[1:] for line in listing.splitlines() if line.startswith("n")] or None
 
 
+def within(real, d):
+    """Whether directory `d` is the (already realpath'd) directory `real` or below it."""
+    return d == real or d.startswith(real + os.sep)
+
+
 def in_use(path, busy):
     """Whether a running process is inside `path`. Unknown use counts as in use: removing a directory
     under a live session is the one thing worse than leaving a finished workspace around."""
     real = os.path.realpath(path)
-    return busy is None or any(d == real or d.startswith(real + os.sep) for d in busy)
+    return busy is None or any(within(real, d) for d in busy)
+
+
+def processes():
+    """{pid: (parent pid, state, command line)} for every process, or None if ps can't say."""
+    listing = out(run(["ps", "-axo", "pid=,ppid=,stat=,args="]))
+    if listing is None:
+        return None
+    table = {}
+    for line in listing.splitlines():
+        fields = line.split(None, 3)
+        if len(fields) >= 3:
+            table[int(fields[0])] = (int(fields[1]), fields[2], fields[3] if len(fields) > 3 else "")
+    return table
+
+
+def cwds():
+    """{pid: working directory} for every process lsof can see, or None if lsof can't say. Read
+    whatever the exit status, as `busy_dirs` does: lsof exits 1 when some process is unreadable."""
+    found, pid = {}, None
+    for line in run(["lsof", "-d", "cwd", "-Fpn"]).stdout.splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            found[pid] = line[1:]
+    return found or None
+
+
+def runs_dev_script(command):
+    """Whether a command line is a package manager running its `dev` script: `pnpm dev`, `npm run dev`,
+    `node …/pnpm.cjs dev`, with any arguments after. The manager has to be the program or the script
+    an interpreter runs (the first two words), so a mention further along — `jj describe -m "pnpm
+    dev"` — is not one."""
+    words = command.split()
+    for i, word in enumerate(words[:2]):
+        if re.sub(r"\.[cm]?js$", "", os.path.basename(word)) in PACKAGE_MANAGERS:
+            rest = words[i + 1:]
+            return (rest[1:2] if rest[:1] == ["run"] else rest[:1]) == ["dev"]
+    return False
+
+
+def stop_dev_servers(path):
+    """Stop every dev server running in the workspace at `path`, and everything it started, before
+    the directory is deleted. Without asking: landing is the request to be done with the workspace,
+    and a server left running keeps writing into it — Vite recreates `.vite/` in the deleted
+    directory, so the workspace comes back as debris. A server is a package manager's `dev` script
+    (`runs_dev_script`) whose working directory is inside the workspace; nothing else there is
+    touched — not a shell, an editor or a Claude session, and never this process or its ancestors."""
+    table, dirs = processes(), cwds()
+    if table is None or dirs is None:
+        warn("could not tell whether a dev server is running in %s; one that is will write files "
+             "back into it" % tilde(path))
+        return
+    real = os.path.realpath(path)
+    spared, pid = set(), os.getpid()
+    while pid in table and pid not in spared:
+        spared.add(pid)
+        pid = table[pid][0]
+    roots = [p for p, (_, _, command) in table.items()
+             if p not in spared and within(real, dirs.get(p, "")) and runs_dev_script(command)]
+    if not roots:
+        return
+    children = {}
+    for p, (parent, _, _) in table.items():
+        children.setdefault(parent, []).append(p)
+    tree, todo = [], list(roots)
+    while todo:
+        p = todo.pop()
+        if p not in tree and p not in spared:
+            tree.append(p)
+            todo.extend(children.get(p, []))
+
+    def alive(pids):
+        # A zombie has exited and is only waiting for its parent to read its status.
+        now = processes() or {}
+        return [p for p in pids if p in now and not now[p][1].startswith("Z")]
+
+    def send(pids, sig):
+        for p in pids:
+            try:
+                os.kill(p, sig)
+            except OSError:  # gone already, or not ours to signal
+                pass
+
+    send(tree, signal.SIGTERM)
+    deadline = time.time() + STOP_GRACE_SECONDS
+    while alive(tree) and time.time() < deadline:
+        time.sleep(0.1)
+    send(alive(tree), signal.SIGKILL)
+    for p in roots:
+        print("stopped `%s` (pid %d), running in %s" % (table[p][2], p, tilde(path)))
 
 
 def finished_workspaces(cwd):
@@ -531,7 +633,8 @@ def land(args):
     workspace stale and the only working copy that may move is the one it runs in. The workspace is
     forgotten afterwards, so nothing is left stale. Its stack goes onto `default`'s parent, then
     `default`'s own `@` moves on top. Nothing is changed until everything that could refuse has been
-    asked, and a landing that conflicts is undone."""
+    asked, and a landing that conflicts is undone. Once it has held, the workspace's dev servers are
+    stopped (`stop_dev_servers`) so none writes into the directory after it is deleted."""
     if len(args) > 1 or any(a.startswith("-") for a in args):
         die("usage: worktree-hook.py land [<workspace>] (the workspace you are in, by default)")
     cwd = os.getcwd()
@@ -577,6 +680,8 @@ def land(args):
             must(jj(main, "undo"), "jj undo")
             die("landing '%s' on default's parent conflicts; rebase it in the workspace and resolve it there" % name)
         must(jj(main, "rebase", "-r", "@", "-d", "parents(%s)" % theirs), "jj rebase")
+    # Only once the landing has held: a refused or undone one keeps the workspace, and its server.
+    stop_dev_servers(path)
     forget_and_discard(main, name, path)
     print("landed %d commit%s from '%s' on default; removed %s" % (
         len(landing), "" if len(landing) == 1 else "s", name, tilde(path)))
