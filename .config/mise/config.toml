@@ -135,8 +135,9 @@ lima = "latest"
 "npm:@opencode/cli" = { version = "latest", allow_builds = true }
 
 [hooks]
-# tools often ship man pages outside any manN/ dir, where man can't find them
-postinstall = "if test -x $HOME/.local/bin/mise-man-sync; then $HOME/.local/bin/mise-man-sync; fi"
+# mise-man-sync: tools often ship man pages outside any manN/ dir, where man can't find them.
+# mise-prewarm: run each new binary once, so its first-launch security scan (~2s) happens now.
+postinstall = "for s in mise-man-sync mise-prewarm; do if test -x $HOME/.local/bin/$s; then $HOME/.local/bin/$s; fi; done"
 
 [settings]
 experimental = true
