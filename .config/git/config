@@ -7,8 +7,11 @@
 ## core behavior
 
 [core]
-  fsmonitor = true
-  # untrackedCache = true
+  # No fsmonitor: each worktree gets its own daemon, and the first status after
+  # one starts (reboot, fresh worktree) takes ~1.3s on a ~10k-file repo. Warm
+  # status was slower with it too. The untracked cache gives most of the win
+  # (~30ms warm, ~170ms cold there) with no daemon. Every prompt runs status.
+  untrackedCache = true
   # pager = delta  # breaks magit C-RET; https://github.com/dandavison/delta
 [init]
   defaultBranch = main
