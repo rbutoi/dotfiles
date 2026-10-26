@@ -2,6 +2,8 @@
 # paths #
 #########
 
+# Shims for non-interactive fish (scripts, `fish -c`); interactive shells
+# switch to PATH mode below.
 mise activate fish --shims | source
 
 fish_add_path -g ~/.local/bin
@@ -18,6 +20,13 @@ contains -- '' $MANPATH; or set -gax MANPATH '' # empty entry = splice in the de
 set -gx RIPGREP_CONFIG_PATH ~/.config/ripgreprc
 
 status is-interactive || exit
+
+# PATH mode for the shell I type into: each tool's install dir goes on PATH,
+# re-evaluated at each prompt and cd (~8ms when nothing changed), so commands
+# skip the shim's ~35ms of resolving the whole toolset on every call. Programs
+# started from here (tmux, Claude Code) inherit those dirs. The shims stay
+# behind them as a fallback for a dir an upgrade has since removed.
+mise activate fish | source
 
 ############
 # shell UX #
