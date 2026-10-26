@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Run each binary mise just installed once, so the first-launch security scan
+# happens at install time instead of in the next terminal or prompt.
+#
+# On this machine a never-run executable takes ~2s to start the first time
+# (SentinelOne / XProtect scan it on exec), then ~0.1s after. Only a real exec
+# pays it: reading the file or `codesign -v` beforehand leaves the next run
+# just as slow. Tools here track `latest`, so every upgrade brings new binaries,
+# and the first shell, prompt or hook to touch one used to stall.
+#
+# The run is `<bin> --version` inside sandbox-exec with no network and no file
+# writes, and a time limit, so a tool that does something on start, or ignores
+# --version, can't change anything. The scan happens at exec either way; what
+# the tool prints or exits with doesn't matter.
+#
+# Called by the postinstall hook in mise/config.toml, which sets
+# MISE_INSTALLED_TOOLS (a JSON array with each tool's install_path).
+
+set -euo pipefail
+
+[ -n "${MISE_INSTALLED_TOOLS:-}" ] || exit 0
+
+profile='(version 1)(allow default)(deny network*)(deny file-write* (require-not (literal "/dev/null")))'
+
+# Read loops rather than mapfile, which /bin/bash 3.2 lacks. /usr/bin/python3
+# rather than whatever is on PATH, which inside a mise hook is likely a shim.
+dirs=()
+while IFS= read -r d; do dirs+=("$d"); done < <(/usr/bin/python3 -I -c '
+import json, os
+for t in json.loads(os.environ["MISE_INSTALLED_TOOLS"]):
+    p = t.get("install_path")
+    if p and os.path.isdir(p):
+        print(p)
+')
+[ "${#dirs[@]}" -gt 0 ] || exit 0
+
+# Mach-O executables only: scripts run through an interpreter that is already
+# warm. Skip bundled package trees, whose binaries aren't on PATH.
+bins=()
+while IFS= read -r f; do
+    case $(file -b "$f") in *Mach-O*executable*) bins+=("$f") ;; esac
+done < <(find "${dirs[@]}" -maxdepth 4 -type f -perm -u+x \
+    -not -path '*/node_modules/*' -not -path '*/lib/*' -not -path '*/site-packages/*' 2>/dev/null)
+[ "${#bins[@]}" -gt 0 ] || exit 0
+
+# Four at a time: each scan is mostly waiting, so an upgrade of many tools
+# doesn't add their scans end to end. perl's alarm is the time limit (macOS has
+# no `timeout`).
+printf '%s\0' "${bins[@]}" |
+    xargs -0 -P 4 -I{} perl -e 'alarm 20; exec @ARGV' \
+        sandbox-exec -p "$profile" {} --version </dev/null >/dev/null 2>&1 || true
+
+echo "mise-prewarm: ran each new binary once (${#bins[@]}), so its first-launch scan is done"
