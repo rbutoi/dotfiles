@@ -19,6 +19,9 @@ initial_key_repeat = 20
 [bootstrap.packages]
 # shell & core unix
 "brew:bash" = "latest"           # /bin/bash is 3.2; this is 5.x, for scripts that need it
+# The login shell, so it lives at a fixed path (already in /etc/shells) rather
+# than inside a mise install dir that upgrades and prunes rewrite.
+"brew:fish" = "latest"
 "brew:coreutils" = "latest"
 "brew:watch" = "latest"
 "brew:zoxide" = "latest"
@@ -77,7 +80,6 @@ initial_key_repeat = 20
 # them directly — there's no adoption problem on a clean machine.
 
 [tools]
-"aqua:fish-shell/fish-shell" = "latest"
 aube = "latest"
 bat = "latest"
 "cargo:cloudflare-speed-cli" = "latest"
