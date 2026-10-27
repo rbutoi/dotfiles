@@ -654,14 +654,22 @@ def land(args):
         die("'default' is where work lands; run this from a secondary workspace, or name one")
 
     # Both `@`s must be empty: a non-empty one holds work that landing would have to carry or drop,
-    # and that is for a person to decide.
+    # and that is for a person to decide. The one exception is a workspace `@` that has been
+    # described: that is a finished commit still sitting in the working copy, so it is committed
+    # with `jj new`, run in the workspace itself so no other working copy goes stale. Undescribed
+    # changes, and anything in default's `@`, are still refused.
     update_stale(main, path)
     for who, where in (("workspace '%s'" % name, path), ("default", main)):
         held = jj_ids(where, "@ & ~empty()")
         if held is None:
             die(unreadable(where))
-        if held:
+        if held and not (where == path and jj_has(path, '@ & ~description(exact:"")')):
             die("%s has uncommitted changes; commit or abandon them first" % who)
+    if jj_has(path, '@ & ~empty() & ~description(exact:"")'):
+        change = jj_log(path, "@", "change_id.shortest(8)")
+        print("workspace '%s': its @ (%s) is a described change; running `jj new` so it lands as a commit" % (
+            name, change))
+        must(jj(path, "new"), "jj new")
     theirs = '"%s"@' % name
     unique = "parents(default@)..parents(%s)" % theirs
     conflicted = "conflicts() & (%s)" % unique

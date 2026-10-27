@@ -789,6 +789,19 @@ new_repo_behind_origin() {
   [ -n "$(ws_named "$repo" feat)" ]
 }
 
+@test "land: a described change still in the workspace's @ is committed with jj new and landed" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  printf 'x\n' >"$ws/described.txt"
+  (cd "$ws" && jj describe -m "ws described" >/dev/null 2>&1)
+  run land_in "$ws"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"running \`jj new\`"* ]]
+  [[ "$output" == *"landed 2 commits from 'feat'"* ]]
+  [ "$(below_main "$repo" | head -1)" = "ws described" ]
+  [ -f "$repo/described.txt" ]
+}
+
 @test "land: refuses when default has uncommitted changes" {
   repo=$(new_repo)
   ws=$(new_ws "$repo" feat 1)

@@ -126,7 +126,9 @@ workspace is just removed.
 
 What it refuses, before changing anything:
 
-- an `@` with uncommitted changes, in the workspace or in `default` (commit or abandon them first);
+- an `@` with uncommitted changes, in the workspace or in `default` (commit or abandon them first).
+  A workspace `@` that has a description is a finished commit, not loose work: `land` says so and
+  runs `jj new` in the workspace, then lands it with the rest;
 - a workspace whose own commits already hold conflicts;
 - a `default` whose `@-` is a merge, when there is work to carry.
 
