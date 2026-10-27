@@ -82,6 +82,41 @@ coalesce(signature.email().local(), email_placeholder)
 ++ " " ++ format_timestamp(signature.timestamp()) ++ " /"
 '''
 
+# A git-style shortstat ("3 files +12 -4") at the end of each commit's header line
+# in `jj log`, so the size of a change is visible without `--stat`. jj has no
+# built-in shortstat, and the header is a template alias rather than a flag, so
+# this is the upstream `format_short_commit_header` (jj 0.46) with one extra
+# argument: copy-and-edit means a jj upgrade that changes the upstream header is
+# not picked up here until this is re-synced. Empty commits get nothing rather
+# than "0 files", which keeps the working-copy `(empty)` row quiet. The
+# `diff added`/`diff removed` labels borrow the colours jj already uses for
+# `jj diff --stat`.
+'format_short_commit_header(commit)' = '''
+separate(" ",
+  format_short_change_id_with_change_offset(commit),
+  format_short_signature(commit.author()),
+  format_timestamp(commit_timestamp(commit)),
+  commit.bookmarks(),
+  commit.tags(),
+  commit.working_copies(),
+  format_short_commit_id(commit.commit_id()),
+  format_commit_labels(commit),
+  if(config("ui.show-cryptographic-signatures").as_boolean(),
+    format_short_cryptographic_signature(commit.signature())
+  ),
+  format_shortstat(commit),
+)
+'''
+
+'format_shortstat(commit)' = '''
+if(commit.diff().stat().files().len() > 0,
+  commit.diff().stat().files().len()
+    ++ if(commit.diff().stat().files().len() == 1, " file", " files")
+    ++ " " ++ label("diff added", "+" ++ commit.diff().stat().total_added())
+    ++ " " ++ label("diff removed", "-" ++ commit.diff().stat().total_removed())
+)
+'''
+
 # [template-aliases]
 # # Overrides only the short layout used inside compact graphs (jj log)
 # 'format_short_timestamp(timestamp)' = 'timestamp.ago()'
