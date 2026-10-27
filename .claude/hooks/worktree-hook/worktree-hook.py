@@ -330,8 +330,13 @@ def create_jj(cwd, root, raw_name):
     # `app-foo`, a new `bar` would otherwise be `app-foo-bar` instead of a flat `app-bar`. `default`
     # is the main checkout; a repo whose workspaces were renamed has none, so the current one anchors.
     path = "%s-%s" % (jj_root(cwd, "default") or root, name)
-    if os.path.exists(path):
-        die("path already exists: " + path)
+    # A tool whose cwd was a removed workspace (a shell, a package install) recreates its directory,
+    # and `jj workspace add` refuses to add over it. A tree of empty directories holds nothing, so it
+    # is removed; anything with a file in it is someone's work and stays, and the name is refused.
+    if os.path.lexists(path):
+        if has_non_dir(path):
+            die("path already exists and holds files: " + path)
+        shutil.rmtree(path)
 
     # `@-` is ambiguous when @ is an empty merge: it means both parents, and building on either
     # drops the other side of the join. The merge itself holds no work and carries both lines, so

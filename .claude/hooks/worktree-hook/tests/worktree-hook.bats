@@ -55,6 +55,24 @@ new_repo_behind_origin() {
   [ "$output" = "$first" ]
 }
 
+@test "jj repo: an empty directory left at the path is cleared and the workspace is made" {
+  repo=$(new_repo)
+  mkdir -p "$repo-feat/a"
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$(phys "$repo-feat")" ]
+  [ -n "$(ws_named "$repo" feat)" ]
+}
+
+@test "jj repo: a directory holding files at the path is refused and left intact" {
+  repo=$(new_repo)
+  plant_debris "$repo-feat" mine
+  run create_in "$repo" feat
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"holds files"* ]]
+  [ "$(cat "$repo-feat/common/temp/f.txt")" = mine ]
+}
+
 @test "jj repo: refuses the name 'default'" {
   # `default` is the main checkout; handing it back as a worktree would let a remove target it.
   repo=$(new_repo)

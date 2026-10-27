@@ -40,7 +40,9 @@ The `SessionStart` entry is optional: it is the nudge about finished workspaces 
   workspace it is still `app-bar` beside `app-foo`, never `app-foo-bar`. It bases on `@-` (an empty
   merge `@` is sealed into a commit first, since `@-` would otherwise mean both parents). Names are
   made safe for a directory and a workspace id (a `/` becomes `-`). The name `default` is refused: it
-  is the main checkout, never a worktree to hand back.
+  is the main checkout, never a worktree to hand back. A tree of empty directories at the path
+  (a shell or install recreating a removed workspace's directory) is cleared; one holding a file is
+  refused and left alone.
 - **git.** A `/` in the name becomes `+`, as in Claude's own, so a worktree is never nested inside
   another; git judges what remains as a branch name. A new worktree starts from origin's default
   branch, freshly fetched, and falls back to the local `HEAD` when there is no origin, it can't be
