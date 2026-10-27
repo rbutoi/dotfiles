@@ -73,6 +73,31 @@ new_repo_behind_origin() {
   [ "$(cat "$repo-feat/common/temp/f.txt")" = mine ]
 }
 
+@test "jj repo: a name can be created again after its workspace was removed" {
+  repo=$(new_repo)
+  first=$(create_in "$repo" feat)
+  run remove_at "$first"
+  [ "$status" -eq 0 ]
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$first" ]
+  [ -n "$(ws_named "$repo" feat)" ]
+}
+
+@test "jj repo: a git worktree registration left by an interrupted creation does not block the name" {
+  # A colocated `jj workspace add` makes a git worktree first; one that dies afterwards leaves it
+  # registered, and git then refuses the path as "missing but already registered".
+  repo=$(new_repo colo)
+  (cd "$repo" && jj git init --colocate >/dev/null 2>&1 || true)
+  [ -d "$repo/.git" ] || skip "jj here does not colocate"
+  git -C "$repo" worktree add -q --detach "$repo-feat" 2>/dev/null
+  rm -rf "$repo-feat"
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$(phys "$repo-feat")" ]
+  [ -n "$(ws_named "$repo" feat)" ]
+}
+
 @test "jj repo: refuses the name 'default'" {
   # `default` is the main checkout; handing it back as a worktree would let a remove target it.
   repo=$(new_repo)

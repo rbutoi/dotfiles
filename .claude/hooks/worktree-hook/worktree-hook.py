@@ -337,6 +337,14 @@ def create_jj(cwd, root, raw_name):
         if has_non_dir(path):
             die("path already exists and holds files: " + path)
         shutil.rmtree(path)
+    # In a colocated repo `jj workspace add` makes a git worktree first, and a creation that dies
+    # after that leaves it registered with no jj workspace behind it; git then refuses the path as
+    # "missing but already registered". `jj workspace forget` clears a registration it owns, so one
+    # still here at a path with nothing on it is an orphan. Prune only for that case: prune also
+    # forgets every other missing worktree, which is not ours to touch.
+    main = jj_root(cwd, "default") or root
+    if os.path.realpath(path) in {os.path.realpath(p) for p in registered_worktrees(main)}:
+        git(main, "worktree", "prune")
 
     # `@-` is ambiguous when @ is an empty merge: it means both parents, and building on either
     # drops the other side of the join. The merge itself holds no work and carries both lines, so
