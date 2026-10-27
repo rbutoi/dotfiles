@@ -330,8 +330,21 @@ def create_jj(cwd, root, raw_name):
     # `app-foo`, a new `bar` would otherwise be `app-foo-bar` instead of a flat `app-bar`. `default`
     # is the main checkout; a repo whose workspaces were renamed has none, so the current one anchors.
     path = "%s-%s" % (jj_root(cwd, "default") or root, name)
-    if os.path.exists(path):
-        die("path already exists: " + path)
+    # A tool whose cwd was a removed workspace (a shell, a package install) recreates its directory,
+    # and `jj workspace add` refuses to add over it. A tree of empty directories holds nothing, so it
+    # is removed; anything with a file in it is someone's work and stays, and the name is refused.
+    if os.path.lexists(path):
+        if has_non_dir(path):
+            die("path already exists and holds files: " + path)
+        shutil.rmtree(path)
+    # In a colocated repo `jj workspace add` makes a git worktree first, and a creation that dies
+    # after that leaves it registered with no jj workspace behind it; git then refuses the path as
+    # "missing but already registered". `jj workspace forget` clears a registration it owns, so one
+    # still here at a path with nothing on it is an orphan. Prune only for that case: prune also
+    # forgets every other missing worktree, which is not ours to touch.
+    main = jj_root(cwd, "default") or root
+    if os.path.realpath(path) in {os.path.realpath(p) for p in registered_worktrees(main)}:
+        git(main, "worktree", "prune")
 
     # `@-` is ambiguous when @ is an empty merge: it means both parents, and building on either
     # drops the other side of the join. The merge itself holds no work and carries both lines, so
@@ -654,14 +667,22 @@ def land(args):
         die("'default' is where work lands; run this from a secondary workspace, or name one")
 
     # Both `@`s must be empty: a non-empty one holds work that landing would have to carry or drop,
-    # and that is for a person to decide.
+    # and that is for a person to decide. The one exception is a workspace `@` that has been
+    # described: that is a finished commit still sitting in the working copy, so it is committed
+    # with `jj new`, run in the workspace itself so no other working copy goes stale. Undescribed
+    # changes, and anything in default's `@`, are still refused.
     update_stale(main, path)
     for who, where in (("workspace '%s'" % name, path), ("default", main)):
         held = jj_ids(where, "@ & ~empty()")
         if held is None:
             die(unreadable(where))
-        if held:
+        if held and not (where == path and jj_has(path, '@ & ~description(exact:"")')):
             die("%s has uncommitted changes; commit or abandon them first" % who)
+    if jj_has(path, '@ & ~empty() & ~description(exact:"")'):
+        change = jj_log(path, "@", "change_id.shortest(8)")
+        print("workspace '%s': its @ (%s) is a described change; running `jj new` so it lands as a commit" % (
+            name, change))
+        must(jj(path, "new"), "jj new")
     theirs = '"%s"@' % name
     unique = "parents(default@)..parents(%s)" % theirs
     conflicted = "conflicts() & (%s)" % unique

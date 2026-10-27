@@ -55,6 +55,49 @@ new_repo_behind_origin() {
   [ "$output" = "$first" ]
 }
 
+@test "jj repo: an empty directory left at the path is cleared and the workspace is made" {
+  repo=$(new_repo)
+  mkdir -p "$repo-feat/a"
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$(phys "$repo-feat")" ]
+  [ -n "$(ws_named "$repo" feat)" ]
+}
+
+@test "jj repo: a directory holding files at the path is refused and left intact" {
+  repo=$(new_repo)
+  plant_debris "$repo-feat" mine
+  run create_in "$repo" feat
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"holds files"* ]]
+  [ "$(cat "$repo-feat/common/temp/f.txt")" = mine ]
+}
+
+@test "jj repo: a name can be created again after its workspace was removed" {
+  repo=$(new_repo)
+  first=$(create_in "$repo" feat)
+  run remove_at "$first"
+  [ "$status" -eq 0 ]
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$first" ]
+  [ -n "$(ws_named "$repo" feat)" ]
+}
+
+@test "jj repo: a git worktree registration left by an interrupted creation does not block the name" {
+  # A colocated `jj workspace add` makes a git worktree first; one that dies afterwards leaves it
+  # registered, and git then refuses the path as "missing but already registered".
+  repo=$(new_repo colo)
+  (cd "$repo" && jj git init --colocate >/dev/null 2>&1 || true)
+  [ -d "$repo/.git" ] || skip "jj here does not colocate"
+  git -C "$repo" worktree add -q --detach "$repo-feat" 2>/dev/null
+  rm -rf "$repo-feat"
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$(phys "$repo-feat")" ]
+  [ -n "$(ws_named "$repo" feat)" ]
+}
+
 @test "jj repo: refuses the name 'default'" {
   # `default` is the main checkout; handing it back as a worktree would let a remove target it.
   repo=$(new_repo)
@@ -787,6 +830,19 @@ new_repo_behind_origin() {
   [[ "$output" == *"uncommitted changes"* ]]
   [ -d "$ws" ]
   [ -n "$(ws_named "$repo" feat)" ]
+}
+
+@test "land: a described change still in the workspace's @ is committed with jj new and landed" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  printf 'x\n' >"$ws/described.txt"
+  (cd "$ws" && jj describe -m "ws described" >/dev/null 2>&1)
+  run land_in "$ws"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"running \`jj new\`"* ]]
+  [[ "$output" == *"landed 2 commits from 'feat'"* ]]
+  [ "$(below_main "$repo" | head -1)" = "ws described" ]
+  [ -f "$repo/described.txt" ]
 }
 
 @test "land: refuses when default has uncommitted changes" {
