@@ -46,6 +46,9 @@ elpaca_update.py --restart now|never   # restart without asking / don't touch th
 git_maintenance_tick.py --status       # background fetch/maintenance: what's scheduled, what's stale
 git_maintenance_tick.py --dry-run
 git_maintenance_tick.py --force --repo ~/dev/x
+
+slack_sections.py login <workspace>    # Slack sidebar sections and mutes as TOML; configs in ~/.config/slack-sections (private-dots)
+slack_sections.py plan|apply|pull      # apply asks before every change in Slack; pull asks before rewriting the file
 ```
 
 `dot` is `~/dev/dotfiler/bin/dot`; the tests for it are `uv run --with pytest pytest`
