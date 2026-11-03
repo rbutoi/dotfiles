@@ -2,15 +2,9 @@
 
 (use-package eglot :ensure nil
   :hook ((eglot-managed-mode . (lambda () (eglot-inlay-hints-mode -1))) ; distracting
-         (fish-mode       . eglot-ensure)
-         (js-base-mode    . eglot-ensure)
-         (typescript-base-mode . eglot-ensure)
-         (svelte-mode     . eglot-ensure)
-         (terraform-mode  . eglot-ensure)
-         (c++-mode        . eglot-ensure)
-         (go-mode         . eglot-ensure)
-         (rust-mode       . eglot-ensure)
-         (clojure-mode    . eglot-ensure))
+         ((fish-mode js-base-mode typescript-base-mode svelte-mode terraform-mode
+                     c++-mode go-mode rust-mode clojure-mode)
+          . eglot-ensure))
   :custom (eglot-autoshutdown t)
   :general
   (:keymaps 'eglot-mode-map
