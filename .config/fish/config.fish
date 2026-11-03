@@ -43,6 +43,7 @@ set -g async_prompt_functions _pure_prompt_git
 
 bind alt-k backward-kill-line # standard readline, better than default C-u
 bind alt-shift-c capitalize-word # alt-c for new ghostty tab
+bind alt-shift-g 'pr-open; commandline -f repaint' # open the branch's PR (the link in the prompt)
 
 # fzf
 set -gx FZF_DEFAULT_OPTS "--bind 'ctrl-v:page-down,alt-v:page-up'"
