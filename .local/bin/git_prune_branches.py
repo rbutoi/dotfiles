@@ -1,7 +1,8 @@
 #!/usr/bin/env -S uv run --script
+# PYTHON_ARGCOMPLETE_OK
 # /// script
 # requires-python = ">=3.11"
-# dependencies = []
+# dependencies = ["argcomplete"]
 # ///
 """
 Git Prune Branches
@@ -15,6 +16,7 @@ Usage:
     git_prune_branches.py --dry-run    # list only
     git_prune_branches.py --yes        # remove without asking
     git_prune_branches.py --no-fetch   # skip `git fetch --prune` first
+    git_prune_branches.py --delete-ignored   # also remove worktrees holding ignored files
     git_prune_branches.py -v           # also list every branch that stays, with its reason
 
 A branch is finished when nothing on it is left to come back for:
@@ -37,6 +39,10 @@ file can be the only copy of something (a local `.env`, notes), so a worktree
 with any ignored file is kept and the files are listed. The exception is
 REGENERABLE below, names that a build or install puts back; a repo adds its own
 path globs with `git config --add prunebranches.regenerable '<glob>'`.
+`--delete-ignored` lifts the check for a worktree that is otherwise finished:
+it is removed with its ignored files, which the list names beforehand. Uncommitted
+or untracked files are never lifted; that reason carries a file count and +/-
+line totals for the tracked changes.
 
 Why not `gh poi`: it only looks at PR state, so it never removes the `worktree-*`
 branches (they never had a PR), and it leaves the worktree registrations behind.
@@ -189,6 +195,8 @@ class Plan:
     branches: list[Branch] = field(default_factory=list)
     # A removed worktree's leftover `worktree-<name>` branch, listed with it rather than with the branches.
     companions: dict[Path, Branch] = field(default_factory=dict)
+    # Ignored files in a worktree to remove that the removal deletes too (`--delete-ignored`), shown beside it.
+    ignored_lost: dict[Path, str] = field(default_factory=dict)
 
 
 def find_repo() -> Repo:
@@ -304,25 +312,44 @@ def in_use(path: Path, holders: dict[str, list[str]] | None) -> list[str]:
     return [h for cwd, hs in holders.items() if Path(cwd).is_relative_to(p) for h in hs]
 
 
-def unsaved(path: Path, extra: list[str]) -> str:
-    """What removing this worktree would lose, or "" when it would lose nothing."""
+def plural(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def unsaved(path: Path, extra: list[str]) -> tuple[str, str]:
+    """What removing this worktree would lose: (uncommitted work, ignored files), "" for each that is empty."""
     # `matching` reports each ignored path at the level its pattern matched, so a
     # lone `.npmrc` shows as itself rather than as its untracked parent directory.
-    entries = run(["git", "status", "--porcelain", "-z", "--ignored=matching", "-uall"], path,
-                  check=False).stdout.split("\0")
-    entries = [e for e in entries if e]
-    if any(not e.startswith("!! ") for e in entries):
-        return "uncommitted or untracked changes"
-    precious = [p for p in (e[3:].rstrip("/") for e in entries)
+    raw = iter(run(["git", "status", "--porcelain", "-z", "--ignored=matching", "-uall"], path,
+                   check=False).stdout.split("\0"))
+    entries = []
+    for e in raw:
+        if e:
+            entries.append(e)
+            if "R" in e[:2] or "C" in e[:2]:
+                next(raw, None)  # a rename or copy is followed by its original path
+    changed = [e for e in entries if not e.startswith("!! ")]
+    dirty = ""
+    if changed:
+        untracked = sum(e.startswith("?? ") for e in changed)
+        tracked = len(changed) - untracked
+        added = deleted = 0
+        # Untracked files have no diff to count lines of; they are counted by file only.
+        for line in run(["git", "diff", "HEAD", "--numstat"], path, check=False).stdout.splitlines():
+            a, d, _ = line.split("\t", 2)
+            if a != "-":  # binary files report "-"
+                added, deleted = added + int(a), deleted + int(d)
+        parts = ([f"{plural(tracked, 'file')} +{added} -{deleted}"] if tracked else []) + \
+                ([f"{untracked} untracked"] if untracked else [])
+        dirty = "uncommitted: " + ", ".join(parts)
+    precious = [p for p in (e[3:].rstrip("/") for e in entries if e.startswith("!! "))
                 if not any(fnmatch(Path(p).name, g) for g in REGENERABLE)
                 and not any(fnmatch(p, g) for g in extra)]
-    if not precious:
-        return ""
     more = f" and {len(precious) - 5} more" if len(precious) > 5 else ""
-    return "ignored files: " + ", ".join(precious[:5]) + more
+    return dirty, ", ".join(precious[:5]) + more
 
 
-def plan(repo: Repo, pr_lookup: PrLookup, holders: Future) -> Plan:
+def plan(repo: Repo, pr_lookup: PrLookup, holders: Future, delete_ignored: bool) -> Plan:
     # `worktree prune --verbose` reports on stderr.
     result = Plan(stale=repo.git("worktree", "prune", "--dry-run", "--verbose").stderr.splitlines())
     main, *others = list_worktrees(repo)
@@ -354,7 +381,13 @@ def plan(repo: Repo, pr_lookup: PrLookup, holders: Future) -> Plan:
             reasons[wt.path] = "in use by " + ", ".join(users[:3])
     extra = repo.git("config", "--get-all", "prunebranches.regenerable", check=False).stdout.split()
     candidates = [wt.path for wt in others if wt.path not in reasons]
-    reasons.update(zip(candidates, POOL.map(lambda path: unsaved(path, extra), candidates)))
+    for path, (dirty, ignored) in zip(candidates, POOL.map(lambda path: unsaved(path, extra), candidates)):
+        reasons[path] = dirty  # uncommitted work is never removed, flag or not
+        if ignored and not dirty:
+            if delete_ignored:
+                result.ignored_lost[path] = ignored
+            else:
+                reasons[path] = "ignored files: " + ignored
 
     # A kept worktree keeps its branch; the default branch is kept as if checked out.
     blocked = {repo.default.split("/", 1)[-1], main.branch}
@@ -435,8 +468,11 @@ def show(p: Plan, verbose: bool) -> None:
     def tree_rows(trees: list[tuple[Worktree, Branch]]) -> list[list[Cell]]:
         rows = []
         for wt, b in trees:
+            reason = b.reason
+            if lost := p.ignored_lost.get(wt.path):
+                reason += f"; also deletes ignored files: {lost}"
             rows.append([date_cell(b.date), *pr_cells(b.pr), plain(wt.path.name), plain(wt.branch or "detached"),
-                         plain(b.reason)])
+                         plain(reason)])
             if c := p.companions.get(wt.path):
                 rows.append([date_cell(c.date), *pr_cells(c.pr), plain(""), plain(c.name), plain(c.reason)])
         return rows
@@ -490,7 +526,15 @@ def main() -> None:
     ap.add_argument("--dry-run", action="store_true", help="list only")
     ap.add_argument("--yes", action="store_true", help="remove without asking")
     ap.add_argument("--no-fetch", action="store_true", help="skip git fetch --prune")
+    ap.add_argument("--delete-ignored", "--delete-gitignored", action="store_true",
+                    help="remove finished worktrees even if they hold ignored files that exist nowhere else")
     ap.add_argument("-v", "--verbose", action="store_true", help="list kept branches with reasons")
+    if "_ARGCOMPLETE" in os.environ:
+        # Tab completion re-runs the script with this set; `autocomplete` prints the
+        # candidates and exits. Imported only here so a normal run never loads it.
+        # ty checks outside the script's `uv run --script` environment, which is the only place argcomplete is installed.
+        import argcomplete  # ty: ignore[unresolved-import]
+        argcomplete.autocomplete(ap)
     args = ap.parse_args()
 
     repo = find_repo()
@@ -500,7 +544,7 @@ def main() -> None:
     if not args.no_fetch:
         print(f"{DIM}fetching…{RESET}", flush=True)
         repo.git("fetch", "--prune", "--quiet", "origin", check=False)
-    p = plan(repo, pr_lookup, holders)
+    p = plan(repo, pr_lookup, holders, args.delete_ignored)
     show(p, args.verbose)
     n_branches = sum(b.finished for b in p.branches)
     if not (p.remove or p.stale or n_branches) or args.dry_run:
