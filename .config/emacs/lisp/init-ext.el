@@ -30,14 +30,16 @@
   ;; Fetch the prebuilt native module without the first-use prompt; the
   ;; alternative is building it from source, which needs a pinned zig.
   (ghostel-module-auto-install 'download)
-  :general ("<f5>" 'my/ghostel-toggle)
-  :config
   ;; Keep the module outside elpaca's build tree: a rebuild there deletes the
   ;; file while Emacs still has it loaded.
-  (setopt ghostel-module-directory (no-littering-expand-var-file-name "ghostel/"))
+  (ghostel-module-directory (no-littering-expand-var-file-name "ghostel/"))
+  :general ("<f5>" 'my/ghostel-toggle)
+  :config
   ;; Semi-char mode forwards function keys to the program running in the
   ;; terminal; listing F5 here lets the global binding work inside it too.
-  ;; The option's setter rebuilds the keymap, so it has to go through setopt.
+  ;; This extends the default list rather than restating it, and runs after
+  ;; load because the option's setter rebuilds the keymap with a function the
+  ;; package only defines then.
   (setopt ghostel-keymap-exceptions
           (cl-adjoin "<f5>" ghostel-keymap-exceptions :test #'equal)))
 
