@@ -51,7 +51,10 @@
 
 (use-package google-this :hook elpaca-after-init)
 
-(use-package atomic-chrome :config (atomic-chrome-start-server)) ; edit browser textareas in Emacs
+;; Edit browser textareas in Emacs.  The server has to start from a hook: with
+;; `use-package-always-defer' nothing loads the package, so a `:config' form
+;; calling it would never run.
+(use-package atomic-chrome :hook (elpaca-after-init . atomic-chrome-start-server))
 
 
 (provide 'init-ext)
