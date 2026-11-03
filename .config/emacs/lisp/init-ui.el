@@ -16,7 +16,7 @@
   "C-x C-m"   'execute-extended-command ; more convenient than M-x
   "C-x m"     'consult-mode-command
   "s-m"       'suspend-frame
-  "C-x M-c"   (cmd! () (message "restarting...") (restart-emacs))
+  "C-x M-c"   (cmd! (message "restarting...") (restart-emacs))
   "C-x C-M-c" 'save-buffers-kill-emacs
   "C-s-f"     'toggle-frame-fullscreen)
 

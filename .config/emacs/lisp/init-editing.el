@@ -79,9 +79,8 @@
 (use-package deadgrep)                  ; ripgrep UI
 
 (use-package visual-regexp              ; visual replace
-  :general
-  ([remap query-replace-regexp] 'vr/query-replace)
-  ([remap query-replace]        'vr/query-replace))
+  :general ([remap query-replace-regexp] 'vr/query-replace
+            [remap query-replace]        'vr/query-replace))
 
 (use-package pcre2el :hook (elpaca-after-init . pcre-mode))
 (use-package ialign                     ; interactive align regexp

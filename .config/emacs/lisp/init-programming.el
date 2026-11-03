@@ -52,21 +52,15 @@
 
 (use-package auto-highlight-symbol      ; highlight symbols
   :hook (elpaca-after-init . global-auto-highlight-symbol-mode)
-  :config
-  (with-eval-after-load 'yaml-mode
-    (add-to-list 'ahs-modes 'yaml-mode))
-  (with-eval-after-load 'terraform-mode
-    (add-to-list 'ahs-modes 'terraform-mode)))
+  :config (setq-union ahs-modes '(yaml-mode terraform-mode)))
 
 (use-package rainbow-mode :hook prog-mode) ; #ff7900
 
 (use-package apheleia                   ; auto format
   :hook (elpaca-after-init . apheleia-global-mode)
   :config
-  (setf (alist-get 'python-mode apheleia-mode-alist)
-        '(ruff ruff-isort))
-  (setf (alist-get 'python-ts-mode apheleia-mode-alist)
-        '(ruff ruff-isort)))
+  (dolist (mode '(python-mode python-ts-mode))
+    (setf (alist-get mode apheleia-mode-alist) '(ruff ruff-isort))))
 
 (use-package compiler-explorer          ; godbolt.org
   :custom (compiler-explorer-sessions-file
