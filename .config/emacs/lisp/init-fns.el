@@ -104,6 +104,30 @@ This is the function to be used for the hook `completion-at-point-functions'."
 ;; (def-consult-help 'consult-fd "fd")
 ;;;
 
+;;; Ghostel
+;; Toggle between the ghostel terminal and the buffer you came from.
+;; https://randyridenour.net/posts/2026-06-23-toggle-ghostel.html (Randy Ridenour)
+;; One change: the original finds the terminal by "*ghostel:" in the buffer
+;; name, which only holds when `ghostel-buffer-name-function' renames buffers.
+;; The default name is "*ghostel*", so this matches on the major mode instead.
+(defun rlr/ghostel-buffer ()
+  "Return the active ghostel buffer, or nil if none exists."
+  (seq-find (lambda (buf)
+              (provided-mode-derived-p (buffer-local-value 'major-mode buf)
+                                       'ghostel-mode))
+            (buffer-list)))
+
+(defun rlr/ghostel-toggle ()
+  (interactive)
+  (let ((buf (rlr/ghostel-buffer)))
+    (cond
+     ((not buf)
+      (ghostel))
+     ((eq (current-buffer) buf)
+      (bury-buffer))
+     (t
+      (switch-to-buffer buf)))))
+
 ;;; Magit
 (defun my/visit-pull-request-url ()
   "Visit the current branch's PR on Github."
