@@ -19,7 +19,7 @@
   ;; Keep the module outside elpaca's build tree: a rebuild there deletes the
   ;; file while Emacs still has it loaded.
   (ghostel-module-directory (no-littering-expand-var-file-name "ghostel/"))
-  :general ("<f5>" 'rlr/ghostel-toggle) ; defined in init-fns.el
+  :general ("<f5>" 'rlr/ghostel-toggle)
   :config
   ;; Semi-char mode forwards function keys to the program running in the
   ;; terminal; listing F5 here lets the global binding work inside it too.
