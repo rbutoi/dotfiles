@@ -67,3 +67,18 @@ def test_an_external_channel_goes_back_to_external_connections(env):
     env.answers[:] = ["y"]
     cmd_pull(env.cfg_path, None)
     assert "partner-shared" not in env.cfg_path.read_text()
+
+
+def test_pull_adopts_a_reorder_and_rename_made_in_slack(env):
+    synced(env)
+    edit(env, "manage_order = false", "manage_order = true")
+    fake = env.fake
+    misc = fake.sec("Lmisc")
+    fake.sections.remove(misc)
+    fake.sections.insert(fake.sections.index(fake.sec("Lplat")), misc)  # Misc dragged above Platform
+    fake.sec("Lplat")["name"] = "Platform (renamed in Slack)"
+    env.answers[:] = ["y"]
+    cmd_pull(env.cfg_path, None)
+    text = env.cfg_path.read_text()
+    assert text.index('name = "Misc"') < text.index('name = "Platform (renamed in Slack)"')
+    assert plan_for(env).changes == []
