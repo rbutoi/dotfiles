@@ -19,7 +19,8 @@
 __MACOSX/
 .AppleDouble
 .LSOverride
-Icon[]
+Icon[
+]
 
 # Thumbnails
 ._*
@@ -260,3 +261,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# uv's environment for the projects in tools/
+tools/*/.venv/

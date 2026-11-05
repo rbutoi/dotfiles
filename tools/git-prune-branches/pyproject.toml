@@ -1,0 +1,16 @@
+[project]
+name = "git-prune-branches"
+version = "0.1.0"
+description = "Remove the local git branches and worktrees whose work is finished."
+requires-python = ">=3.11"
+dependencies = ["argcomplete"]
+
+[project.scripts]
+git-prune-branches = "git_prune_branches.cli:main"
+
+[dependency-groups]
+dev = ["ty"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
