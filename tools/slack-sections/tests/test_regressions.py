@@ -121,3 +121,53 @@ def test_a_slack_reorder_left_alone_by_apply_is_still_pulled_afterwards(env):
     text = env.cfg_path.read_text()
     assert text.index('name = "Misc"') < text.index('name = "Platform: mine"')
     assert plan_for(env).changes == []
+
+
+def test_pull_adopts_a_reorder_alongside_a_section_new_to_the_file(env):
+    synced(env)
+    edit(env, "manage_order = false", "manage_order = true")
+    fake = env.fake
+    misc = fake.sec("Lmisc")
+    fake.sections.remove(misc)
+    fake.sections.insert(fake.sections.index(fake.sec("Lplat")), misc)  # Misc dragged above Platform
+    fake.sections.insert(0, dict(id="Lnewer", name="Made in Slack", emoji="", type="standard", ch=[]))
+    env.answers[:] = ["y"]
+    cmd_pull(env.cfg_path, None)
+    text = env.cfg_path.read_text()
+    assert text.index('name = "Made in Slack"') < text.index('name = "Misc"') < text.index('name = "Platform"')
+    assert plan_for(env).changes == []
+
+
+def test_a_reorder_keeps_each_section_its_own_comment(env):
+    synced(env)
+    edit(env, "manage_order = false", "manage_order = true")
+    edit(env, '[[section]]\nid = "Lplat"', '# About Platform.\n[[section]]\nid = "Lplat"')
+    edit(env, '[[section]]\nid = "Lmisc"', '# About Misc.\n[[section]]\nid = "Lmisc"')
+    env.answers[:] = ["y"]
+    cmd_pull(env.cfg_path, None)  # record the comments' file in the snapshot's sync
+    unchanged = env.cfg_path.read_text()
+    fake = env.fake
+    misc = fake.sec("Lmisc")
+    fake.sections.remove(misc)
+    fake.sections.insert(fake.sections.index(fake.sec("Lplat")), misc)
+    env.answers[:] = ["y"]
+    cmd_pull(env.cfg_path, None)
+    text = env.cfg_path.read_text()
+    assert '# About Misc.\n[[section]]\nid = "Lmisc"' in text
+    assert '# About Platform.\n[[section]]\nid = "Lplat"' in text
+    assert text.index("Lmisc") < text.index("Lplat")
+    assert "\n\n\n" not in text
+    assert unchanged.count("# About") == text.count("# About") == 2
+
+
+def test_pull_adding_an_id_keeps_every_comment(env):
+    synced(env)
+    edit(env, '[[section]]\nid = "Lplat"',
+         '# About New.\n[[section]]\nname = "New"\n# between keys\nemoji = ""\nchannels = []\n\n# About Platform.\n[[section]]\nid = "Lplat"')
+    env.answers[:] = ["y"]
+    cmd_apply(load_config(env.cfg_path), dry_run=False)  # creates New in Slack
+    env.answers[:] = ["y"]
+    cmd_pull(env.cfg_path, None)  # writes New's id
+    text = env.cfg_path.read_text()
+    assert '# About New.\n[[section]]\nid = "Lnew1"\nname = "New"\n# between keys\n' in text
+    assert '# About Platform.\n[[section]]\nid = "Lplat"' in text

@@ -1,13 +1,14 @@
 """Merging Slack's changes back into the file, comments and all."""
 
 import difflib
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import tomlkit
-from tomlkit.items import AoT, Table
+from tomlkit.items import AoT, Comment, Table, Whitespace
 
 from .config import load_config
 from .plan import wanted_mute
@@ -32,6 +33,53 @@ class ModelSection:
     mute: bool | None
     refs: list[str]
     table: Table | None
+
+
+def detach_leads(doc: tomlkit.TOMLDocument) -> dict[int, str]:
+    """Take each [[section]]'s lead comments (the comment lines right above its
+    header) out of the document, as text keyed by id() of the section's table.
+
+    tomlkit keeps those lines at the end of the previous table, or of the top-level
+    keys for the first section, so a reordered table would otherwise carry the next
+    section's comment along with it. The first section's are blanked in place,
+    because removing items from the document would shift its key index."""
+    aot = doc.get("section")
+    if not isinstance(aot, AoT):
+        return {}
+    leads: dict[int, str] = {}
+    owners: list[Any] = [doc] + [t.value for t in aot.body[:-1]]
+    for table, owner in zip(aot.body, owners):
+        body = owner.body
+        end = next(i for i, kv in enumerate(body) if kv[1] is aot) if owner is doc else len(body)
+        start = end
+        while start > 0 and body[start - 1][0] is None and isinstance(body[start - 1][1], (Comment, Whitespace)):
+            start -= 1
+        while start < end and not isinstance(body[start][1], Comment):
+            start += 1  # the blank line before the comment stays where it is
+        text = "".join(item.as_string() for _, item in body[start:end]).rstrip("\n")
+        if text:
+            leads[id(table)] = text + "\n"
+        if owner is doc:
+            for i in range(start, end):
+                body[i] = (None, Whitespace(""))
+        else:
+            del body[start:end]
+    return leads
+
+
+def attach_leads(text: str, leads: list[str]) -> str:
+    """Put each section's lead comments back right above its [[section]] header
+    (the n-th header in `text` for the n-th lead), after one blank line."""
+    lines = text.splitlines(keepends=True)
+    headers = [i for i, line in enumerate(lines) if line.strip() == "[[section]]"]
+    for i, lead in reversed(list(zip(headers, leads))):
+        if not lead:
+            continue
+        while i > 0 and not lines[i - 1].strip():
+            i -= 1
+            del lines[i]
+        lines[i:i] = (["\n"] if i > 0 else []) + [lead]
+    return "".join(lines)
 
 
 def render_fresh(domain: str, live: Live) -> str:
@@ -213,9 +261,12 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
     live_index = {s.id: i for i, s in enumerate(live.standard)}
     file_order = [m.key for m in model if m.key in live_index]
     slack_order = sorted(file_order, key=live_index.__getitem__)
-    file_order_set = set(file_order)
-    b_order = [k for k in (base.order if base else []) if k in file_order_set]
-    if file_order != slack_order and (not have_base or file_order == b_order):
+    # Whether the file's order was edited is judged on the sections it already had:
+    # one this pull just added from Slack has no place in the file to compare.
+    kept = [k for k in file_order if k not in adopted]
+    kept_set = set(kept)
+    b_order = [k for k in (base.order if base else []) if k in kept_set]
+    if file_order != slack_order and (not have_base or kept == b_order):
         merged = merge_order([m.key for m in model], slack_order)
         model.sort(key=lambda m: merged.index(m.key))
         notes.append("sections reordered to match Slack")
@@ -228,6 +279,7 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
             doc[key] = multiline(value)
     if unsectioned is not None and unsectioned != cfg.unsectioned:
         doc["unsectioned"] = multiline(unsectioned)
+    leads = detach_leads(doc)
     tables: list[Table] = []
     for m in model:
         table = m.table if m.table is not None else tomlkit.table()
@@ -235,8 +287,8 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
         if m.id and "id" not in old:
             first = tomlkit.table()  # so the id leads the table, as pull writes it
             first.add("id", m.id)
-            for k in list(table.keys()):
-                first.add(k, table.item(k))
+            for k, item in table.value.body:  # comments and blank lines too, not just the keys
+                first.append(k, item)
             table = first
         elif m.id and old.get("id") != m.id:
             table["id"] = m.id
@@ -264,7 +316,9 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
     muted_after = resolver.ids(muted)
 
     old_text = path.read_text()
-    new_text = tomlkit.dumps(doc)
+    new_text = attach_leads(tomlkit.dumps(doc), [leads.get(id(m.table), "") for m in model])
+    if new_text != old_text:
+        new_text = re.sub(r"\n{3,}", "\n\n", new_text)  # rebuilding the section array doubles blank lines
     for n in notes:
         print(f"  {n}")
     for c in conflicts:
