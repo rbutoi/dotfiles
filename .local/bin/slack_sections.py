@@ -108,11 +108,13 @@ What the file manages, and what it leaves alone:
   - A channel listed under a section is moved there. A channel Slack has in a section
     the file manages, but which the file no longer lists anywhere, goes back to
     Channels. Channels in unmanaged sections stay put.
-  - Muting is managed only where the file says something: `muted`/`unmuted`, or a
-    section's `mute`. A channel with neither is never muted or unmuted.
+  - Muting is managed only where the file says something: `muted`/`unmuted`, or
+    the `mute` of the section the file lists it in. A channel with neither is
+    never muted or unmuted, with one exception: taking a channel out of `muted`
+    unmutes it, rather than leaving it muted with nothing in the file saying so.
   - `leave` leaves channels you are in. Leaving is the one change you cannot undo
     from here (a private channel needs a re-invite), so it is offered one channel
-    at a time.
+    at a time, and a channel listed there is never moved or muted on the way out.
 
 Eventual consistency
 --------------------
@@ -132,6 +134,9 @@ overwrites an edit you have not applied yet. Declining a change at the prompt
 leaves the file ahead of Slack, and the next `apply` offers it again. Run
 either in any order, as often as you like: each pass moves the two closer and
 neither undoes the other's work.
+
+A channel the snapshot never saw (one joined since the last sync) has no
+Slack-side change to conflict with, so where the file puts it counts as an edit.
 
 Without a snapshot (the first run), there is nothing to tell the sides apart:
 `apply` treats every difference as an edit to push, and `pull` treats every
@@ -627,6 +632,22 @@ class Desired:
     warnings: list[str] = field(default_factory=list)
 
 
+def wanted_mute(cid: str, section: str | None, policy: dict[str, bool], muted: set[str], unmuted: set[str],
+                base: Base | None) -> bool | None:
+    """What the file says a conversation's mute should be, or None when the file
+    does not manage it. `section` is where the file puts it; plan and pull both
+    decide mutes here so they cannot disagree."""
+    if cid in muted:
+        return True
+    if cid in unmuted:
+        return False
+    if section in policy:
+        return policy[section]
+    if base and cid in base.muted_listed:
+        return False  # taken out of `muted` since the last sync
+    return None
+
+
 def desired_state(cfg: Config, live: Live, base: Base | None, resolver: Resolver, keys: list[str]) -> Desired:
     warnings: list[str] = []
 
@@ -642,6 +663,10 @@ def desired_state(cfg: Config, live: Live, base: Base | None, resolver: Resolver
                 warnings.append(f"{where}: {ref!r} is not a conversation you are in (renamed?); skipped")
         return out
 
+    # A conversation being left is neither moved nor muted on the way out.
+    leave = [cid for cid in resolve_all(cfg.leave, "leave") if cid in live.names]
+    leaving = set(leave)
+
     assign: dict[str, str] = {}
     for key, cs in zip(keys, cfg.sections):
         for cid in resolve_all(cs.refs, f"section {cs.name!r}"):
@@ -649,26 +674,18 @@ def desired_state(cfg: Config, live: Live, base: Base | None, resolver: Resolver
     for cid in resolve_all(cfg.unsectioned or [], "unsectioned"):
         assign[cid] = UNSECTIONED
     managed = set(filter(is_live_key, keys))
-    live_assign = live.assignment
-    for cid, sid in live_assign.items():
-        if cid not in assign and sid in managed:
+    for cid, sid in live.assignment.items():
+        if cid not in assign and sid in managed and cid not in leaving:
             assign[cid] = UNSECTIONED  # dropped from a section the file manages
 
-    policy = {k: cs.mute for k, cs in zip(keys, cfg.sections) if cs.mute is not None}
+    # A section Slack deleted sets no mutes: pull drops it from the file.
+    policy = {k: cs.mute for k, cs in zip(keys, cfg.sections) if cs.mute is not None and not k.startswith("gone:")}
     muted = set(resolve_all(cfg.muted, "muted"))
     unmuted = set(resolve_all(cfg.unmuted, "unmuted"))
     mute: dict[str, bool] = {}
     for cid in live.names:
-        if cid in muted:
-            mute[cid] = True
-        elif cid in unmuted:
-            mute[cid] = False
-        elif (k := assign.get(cid, live_assign.get(cid, UNSECTIONED))) in policy:
-            mute[cid] = bool(policy[k])
-        elif base and cid in base.muted_listed:
-            mute[cid] = False  # taken out of `muted` since the last sync
-
-    leave = [cid for cid in resolve_all(cfg.leave, "leave") if cid in live.names]
+        if cid not in leaving and (value := wanted_mute(cid, assign.get(cid), policy, muted, unmuted, base)) is not None:
+            mute[cid] = value
     return Desired(assign, mute, leave, warnings)
 
 
@@ -739,7 +756,7 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
         if target.startswith("gone:"):
             continue
         current = live_assign.get(cid, UNSECTIONED)
-        status = fact_status(target, current, b_assign.get(cid), have_base)
+        status = fact_status(target, current, b_assign.get(cid), cid in b_assign)
         if status == "drift":
             drift.append(f"{resolver.label(cid)} was moved in Slack to {section_label(current)!r}")
         elif status != "same":
@@ -1108,8 +1125,10 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
             listed_at = UNSECTIONED  # dropped from a managed section in the file
         if listed_at is None and current == UNSECTIONED and (unsectioned is None or cid in live.mpims):
             continue
-        status = "edit" if listed_at is None else fact_status(
-            listed_at, current, base.assign.get(cid) if base else None, have_base)
+        # Judged against the snapshot only if it knew the channel: one joined
+        # since the last sync has no Slack-side move to conflict with.
+        b_assign = base.assign if base else {}
+        status = "edit" if listed_at is None else fact_status(listed_at, current, b_assign.get(cid), cid in b_assign)
         if status == "same" or (status == "edit" and have_base and listed_at is not None):
             continue  # an edit in the file that apply has yet to push
         if status == "conflict":
@@ -1126,17 +1145,14 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
             target.refs.append(ref_for(cid, resolver))
 
     # mutes
-    def policy_of(cid: str) -> bool | None:
-        key = where_listed(cid)
-        return next((m.mute for m in model if m.key == key), None)
-
+    policy = {m.key: m.mute for m in model if m.mute is not None}
     muted_ids, unmuted_ids = resolver.ids(muted), resolver.ids(unmuted)
     for cid in live.names:
-        in_muted, in_unmuted = cid in muted_ids, cid in unmuted_ids
-        pol = policy_of(cid)
-        wanted = True if in_muted else False if in_unmuted else pol
-        if wanted is None and base and cid in base.muted_listed:
-            wanted = False
+        if cid in leaving:
+            continue
+        section = where_listed(cid)
+        pol = policy.get(section) if section else None
+        wanted = wanted_mute(cid, section, policy, muted_ids, unmuted_ids, base)
         current = cid in live.muted
         if wanted is None and not current:
             continue
