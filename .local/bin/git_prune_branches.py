@@ -68,11 +68,15 @@ note, if it has one, is the last column, cut with `…` where it does not fit. `
 out in full under its row, adds each PR's title and size, and lists the kept branches that have
 no worktree.
 
-A worktree named `agent-<hex>` (and its leftover `worktree-agent-<hex>` branch) was made for a
-subagent that Claude Code ran with `isolation: worktree`. Its transcript sits at
-`<claude config>/projects/*/<session>/subagents/agent-<hex>.meta.json`, and `<session>` is the
-session that spawned it, so the row's note names that session by its title and `-v` adds the
-subagent's task and the `claude --resume` command that reopens it.
+Each row names the Claude Code session behind it when the transcript is still on disk, so a
+leftover can be traced to the work it came from. A subagent's `agent-<hex>` worktree (and its
+`worktree-agent-<hex>` branch) comes from the subagent's `.meta.json`, which sits in the session that
+spawned it. Any other worktree comes from the sessions started inside it, which Claude keeps in a
+project directory named for its path, or else from sessions of the repo's own project whose records
+have it as their working directory. A branch with no worktree comes from the `gitBranch` its records
+carry. The newest session shows, with a count of earlier ones; `-v` lists them with the
+`claude --resume` command that reopens each. The searches need `rg`, so without it only the first two
+kinds of match are found.
 
 Removal runs concurrently: the worktrees side by side (deleting a `node_modules` is the
 slow part), then every branch in one `update-ref` transaction.
@@ -105,7 +109,7 @@ from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from datetime import datetime
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
-from functools import cached_property
+from functools import cache, cached_property
 from pathlib import Path
 from typing import NoReturn
 
@@ -513,45 +517,122 @@ def in_use(path: Path, holders: dict[str, list[str]] | None) -> list[str]:
     return [h for cwd, hs in holders.items() if Path(cwd).is_relative_to(p) for h in hs]
 
 
+CLAUDE_PROJECTS = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+
+
 @dataclass
 class Origin:
-    session: str  # id of the Claude Code session that spawned the subagent
-    title: str
-    task: str  # what the subagent was asked to do, as the parent described it
+    sessions: list[tuple[str, str]]  # (id, title) of the newest few sessions behind a row
+    total: int  # how many there are
+    task: str = ""  # for a subagent, what it was asked to do, as its parent described it
 
 
-def agent_origin(name: str) -> Origin | None:
-    """The session behind an `agent-<hex>` worktree or `worktree-agent-<hex>` branch, if its transcript is still on disk."""
-    m = re.fullmatch(r"(?:worktree-)?agent-([0-9a-f]+)", name)
-    if not m:
-        return None
-    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
-    meta = next(root.glob(f"*/*/subagents/agent-{m[1]}.meta.json"), None)
-    if not meta:
-        return None
-    session = meta.parent.parent.name
-    try:
-        task = json.loads(meta.read_text()).get("description", "")
-    except (OSError, ValueError):
-        task = ""
-    # The title is a record repeated through the transcript; the last of each kind is current, and a
-    # name the user gave it beats the generated one.
+@cache
+def transcript_title(transcript: Path) -> str:
+    """A session's title: the one the user gave it, else the generated one, else the start of its id."""
+    # The title is a record repeated through the transcript, so the tail has the current one; a transcript
+    # too short or too new to have it there is read whole.
     last: dict[str, str] = {}
     try:
-        with open(meta.parent.parent.with_suffix(".jsonl")) as f:
-            for line in f:
-                for kind in ("custom-title", "ai-title"):
-                    if f'"type":"{kind}"' in line.replace('"type": "', '"type":"'):
-                        last[kind] = line
+        size = transcript.stat().st_size
+        with open(transcript, "rb") as f:
+            for start in (max(0, size - 262144), 0):
+                f.seek(start)
+                for line in f.read().decode(errors="replace").splitlines():
+                    for kind in ("custom-title", "ai-title"):
+                        if f'"type":"{kind}"' in line.replace('"type": "', '"type":"'):
+                            last[kind] = line
+                if last or start == 0:
+                    break
     except OSError:
         pass
     for kind, key in (("custom-title", "customTitle"), ("ai-title", "aiTitle")):
         if kind in last:
             try:
-                return Origin(session, json.loads(last[kind])[key], task)
+                return json.loads(last[kind])[key]
             except (ValueError, KeyError):
                 pass
-    return Origin(session, session[:8], task)
+    return transcript.stem[:8]
+
+
+def project_dir(path: Path) -> Path:
+    """Where Claude Code keeps the sessions started in `path`: its name with every character outside [A-Za-z0-9] a `-`."""
+    return CLAUDE_PROJECTS / re.sub(r"[^a-zA-Z0-9]", "-", str(path))
+
+
+def newest_first(transcripts) -> list[Path]:
+    return sorted(transcripts, key=lambda t: t.stat().st_mtime, reverse=True)
+
+
+Sessions = dict[str, set[Path]]  # a value found in transcripts, to the sessions whose records have it
+
+
+def scan_transcripts(roots: list[Path], pattern: str) -> Sessions:
+    """Each distinct value that the regex's group captures in records under `roots`, with the sessions it is in.
+
+    One `rg` pass answers for every row at once; a pass per row would read the transcripts, hundreds of
+    megabytes of them, once each. Needs `rg`, and finds nothing without it."""
+    if not (rg := shutil.which("rg")) or not roots:
+        return {}
+    out = subprocess.run([rg, "-o", "-N", "--no-messages", "--with-filename", "--glob", "*.jsonl", "-r", "$1",
+                          pattern, "--", *map(str, roots)], capture_output=True, text=True).stdout
+    found: Sessions = {}
+    # Every record repeats its pair; the set keeps one of each.
+    for line in set(out.splitlines()):
+        file, _, value = line.partition(":")
+        path = Path(file)
+        # A subagent's transcript is `<session>/subagents/agent-<id>.jsonl`; its session is the directory above.
+        found.setdefault(value, set()).add(path.parent.parent.with_suffix(".jsonl") if "subagents" in path.parts else path)
+    return found
+
+
+def load_sessions(repo: Repo) -> tuple[Sessions, Sessions]:
+    """(sessions by working directory, sessions by git branch) over the repo's projects, searched concurrently."""
+    roots = [d for d in CLAUDE_PROJECTS.glob(f"{project_dir(repo.root).name}*") if d.is_dir()]
+    by_cwd = POOL.submit(scan_transcripts, roots, r'"cwd":"([^"]*)"')
+    by_branch = POOL.submit(scan_transcripts, roots, r'"gitBranch":"([^"]*)"')
+    return by_cwd.result(), by_branch.result()
+
+
+def agent_origin(name: str) -> Origin | None:
+    """The session that spawned an `agent-<hex>` worktree or `worktree-agent-<hex>` branch, from the subagent's metadata."""
+    m = re.fullmatch(r"(?:worktree-)?agent-([0-9a-f]+)", name)
+    meta = next(CLAUDE_PROJECTS.glob(f"*/*/subagents/agent-{m[1]}.meta.json"), None) if m else None
+    if not meta:
+        return None
+    session = meta.parent.parent
+    try:
+        task = json.loads(meta.read_text()).get("description", "")
+    except (OSError, ValueError):
+        task = ""
+    return Origin([(session.name, transcript_title(session.with_suffix(".jsonl")))], 1, task)
+
+
+def find_origin(sessions: tuple[Sessions, Sessions], path: Path | None, branch: str | None) -> Origin | None:
+    """The Claude Code sessions behind a worktree (`path`) or a branch with none, if their transcripts remain."""
+    for name in (path.name if path else "", branch or ""):
+        if origin := agent_origin(name):
+            return origin
+    by_cwd, by_branch = sessions
+    transcripts: list[Path] = []
+    if path:
+        own = project_dir(path)
+        transcripts = newest_first(own.glob("*.jsonl")) if own.is_dir() else []
+        if not transcripts:
+            # Started from the repo itself and moved in (`EnterWorktree`): every record names its directory.
+            transcripts = newest_first(set().union(*(files for cwd, files in by_cwd.items()
+                                                     if cwd == str(path) or cwd.startswith(f"{path}/"))))
+    elif branch:
+        transcripts = newest_first(by_branch.get(branch, ()))
+    return Origin([(t.stem, transcript_title(t)) for t in transcripts[:3]], len(transcripts)) if transcripts else None
+
+
+def origin_notes(o: Origin) -> tuple[str, list[str]]:
+    """(the row's one-line note, the lines `-v` adds) for a row's sessions."""
+    note = f'session "{o.sessions[0][1]}"' + (f" +{o.total - 1} earlier" if o.total > 1 else "")
+    more = ([f"task: {o.task}"] if o.task else []) + [f"claude --resume {o.sessions[0][0]}"] + \
+        [f'earlier: "{title}" · {sid[:8]}' for sid, title in o.sessions[1:]]
+    return note, more
 
 
 def plural(n: int, noun: str) -> str:
@@ -718,7 +799,7 @@ def rule(prev: str, nxt: str, widths: list[int]) -> str:
     return f"{DIM}{inner}{RESET}"
 
 
-def show(p: Plan, verbose: bool) -> None:
+def show(repo: Repo, p: Plan, verbose: bool) -> None:
     REMOVE, KEEP = 0, 1
     groups: dict[tuple[int, int, str], list[tuple[datetime | None, list[Row]]]] = {}
 
@@ -726,39 +807,41 @@ def show(p: Plan, verbose: bool) -> None:
             more: list[str] | None = None) -> Row:
         return Row(date, pr, worktree, branch, [n for n in notes if n], [n for n in more or [] if n])
 
-    def add(action: int, b: Branch, worktree: str, branch: str, extra: str = "", companion: Branch | None = None) -> None:
+    def add(action: int, b: Branch, worktree: str, branch: str, origin: Origin | None, extra: str = "",
+            companion: Branch | None = None) -> None:
         notes = [b.detail, extra]
         if verbose and b.pr:
             pr = b.pr
             notes.insert(0, f"{pr['title']}  +{pr['additions']} -{pr['deletions']} in {plural(pr['changedFiles'], 'file')}"
                             + ("" if _TTY else f"  {pr['url']}"))
-        more = []
-        if origin := agent_origin(worktree) or agent_origin(branch):
-            notes.append(f'session "{origin.title}"')
-            more = [f"task: {origin.task}", f"claude --resume {origin.session}"]
+        more: list[str] = []
+        if origin:
+            note, more = origin_notes(origin)
+            notes.append(note)
         rows = [row(b.date, pr_cell(b.parent_pr or b.pr, bool(b.parent_pr)), worktree, branch, notes, more)]
         if companion:
             rows.append(row(companion.date, pr_cell(companion.pr), "", companion.name, [companion.detail]))
         groups.setdefault((action, b.rank, b.group), []).append((b.date, rows))
 
+    # A removed worktree's branch is listed on the worktree's row, and its leftover one right under.
+    listed = {wt.branch for wt, _ in p.remove} | {c.name for c in p.companions.values()}
+    # A test branch is the one kept branch worth flagging unasked.
+    shown = [b for b in p.branches if b.name not in listed and (b.finished or verbose or b.parent_pr)]
+    hidden = sum(b.name not in listed for b in p.branches) - len(shown)
+    # The sessions behind each row, from two passes over the transcripts.
+    targets = [(wt.path, wt.branch) for wt, _ in (*p.remove, *p.keep)] + [(None, b.name) for b in shown]
+    sessions = load_sessions(repo)
+    origins = dict(zip(targets, POOL.map(lambda t: find_origin(sessions, *t), targets)))
+
     for wt, b in p.remove:
         lost = p.ignored_lost.get(wt.path)
         c = p.companions.get(wt.path)
-        add(REMOVE, b, wt.path.name, wt.branch or "(detached)", f"also deletes ignored files: {lost}" if lost else "", c)
+        add(REMOVE, b, wt.path.name, wt.branch or "(detached)", origins[(wt.path, wt.branch)],
+            f"also deletes ignored files: {lost}" if lost else "", c)
     for wt, b in p.keep:
-        add(KEEP, b, wt.path.name, wt.branch or "(detached)")
-    # A removed worktree's branch is listed on the worktree's row, and its leftover one right under.
-    listed = {wt.branch for wt, _ in p.remove} | {c.name for c in p.companions.values()}
-    hidden = 0
-    for b in p.branches:
-        if b.name in listed:
-            continue
-        if b.finished:
-            add(REMOVE, b, "", b.name)
-        elif verbose or b.parent_pr:  # a test branch is the one kept branch worth flagging unasked
-            add(KEEP, b, "", b.name)
-        else:
-            hidden += 1
+        add(KEEP, b, wt.path.name, wt.branch or "(detached)", origins[(wt.path, wt.branch)])
+    for b in shown:
+        add(REMOVE if b.finished else KEEP, b, "", b.name, origins[(None, b.name)])
     for line in p.stale:
         # `Removing worktrees/<name>: <why>`
         name, _, why = line.removeprefix("Removing worktrees/").partition(": ")
@@ -928,7 +1011,7 @@ def main() -> None:
         print(f"{DIM}fetching…{RESET}", flush=True)
         repo.git("fetch", "--prune", "--quiet", "origin", check=False)
     p = plan(repo, pr_lookup, holders, args.delete_ignored, open_prs)
-    show(p, args.verbose)
+    show(repo, p, args.verbose)
     n_branches = sum(b.finished for b in p.branches)
     if not (p.remove or p.stale or n_branches) or args.dry_run:
         return
