@@ -15,6 +15,12 @@ UNSECTIONED = "@unsectioned"
 
 ID_RE = re.compile(r"[CDG][A-Z0-9]{8,}")
 
+# A conversation's notification level: the three choices of Slack's "Notify you
+# about..." menu, by the names the config file uses for them.
+ALL_POSTS, JUST_MENTIONS, MUTED = "all_posts", "just_mentions", "muted"
+LEVELS = (ALL_POSTS, JUST_MENTIONS, MUTED)
+LEVEL_LABELS = {ALL_POSTS: "all new posts", JUST_MENTIONS: "just mentions", MUTED: "MUTE AND HIDE"}
+
 
 def die(msg: str) -> NoReturn:
     print(f"slack_sections: {msg}", file=sys.stderr)

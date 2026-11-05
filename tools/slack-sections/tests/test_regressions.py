@@ -38,7 +38,7 @@ def test_channel_joined_since_the_sync_is_an_edit_not_a_conflict(env, capsys):
     assert "conflict" not in capsys.readouterr().out
 
 
-def test_a_channel_being_left_is_not_moved_or_muted_first(env):
+def test_a_channel_being_left_is_not_moved_or_re_leveled_first(env):
     synced(env)
     edit(env, '    "random",\n', "")
     edit(env, "leave = []", 'leave = ["random"]')
@@ -47,12 +47,12 @@ def test_a_channel_being_left_is_not_moved_or_muted_first(env):
     assert [c.kind for c in plan.changes if "C0RAND0001" in c.cids] == ["leave"]
 
 
-def test_a_section_deleted_in_slack_sets_no_mutes(env):
+def test_a_section_deleted_in_slack_sets_no_levels(env):
     synced(env)
-    edit(env, 'id = "Lmisc"\nname = "Misc"\nemoji = ""\n', 'id = "Lmisc"\nname = "Misc"\nemoji = ""\nmute = true\n')
+    edit(env, 'id = "Lmisc"\nname = "Misc"\nemoji = ""\n', 'id = "Lmisc"\nname = "Misc"\nemoji = ""\nnotify = "muted"\n')
     env.fake.sections.remove(env.fake.sec("Lmisc"))  # deleted in Slack; random falls back to Channels
     plan = plan_for(env)
-    assert not any(c.kind == "mute" and "C0RAND0001" in c.cids for c in plan.changes)
+    assert not any(c.kind == "notify" and "C0RAND0001" in c.cids for c in plan.changes)
 
 
 def test_an_external_channel_goes_back_to_external_connections(env):

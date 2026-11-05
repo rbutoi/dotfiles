@@ -14,7 +14,7 @@ from typing import Any
 
 import truststore
 
-from .util import UNSECTIONED, die
+from .util import ALL_POSTS, JUST_MENTIONS, MUTED, UNSECTIONED, die
 
 # The macOS keychain's trust settings, which include the corporate TLS-inspection root (see the package docstring).
 truststore.inject_into_ssl()
@@ -97,7 +97,8 @@ class Live:
     sections: list[Section]  # sidebar order, top first
     names: dict[str, str]  # conversations you are in (channels, group DMs): id -> name
     mpims: set[str]
-    muted: set[str]
+    notify: dict[str, str]  # conversation -> its level (ALL_POSTS, JUST_MENTIONS or MUTED)
+    default_level: str  # the level of a conversation with no setting of its own
     external: set[str]  # shared with another organization (Slack Connect)
 
     # A Live is never changed after fetch_live, so these are computed once.
@@ -189,8 +190,23 @@ def fetch_live(slack: Slack) -> Live:
     prefs = slack.call("users.prefs.get").get("prefs", {}).get("all_notifications_prefs") or "{}"
     if isinstance(prefs, str):
         prefs = json.loads(prefs)
-    muted = {cid for cid, p in (prefs.get("channels") or {}).items() if isinstance(p, dict) and p.get("muted")}
-    return Live(sections=sections, names=names, mpims=mpims, muted=muted & set(names), external=external)
+    default = level_of_desktop((prefs.get("global") or {}).get("global_desktop"), ALL_POSTS)
+    channels = prefs.get("channels") or {}
+    notify = {}
+    for cid in names:
+        p = channels.get(cid)
+        p = p if isinstance(p, dict) else {}
+        notify[cid] = MUTED if p.get("muted") else level_of_desktop(p.get("desktop"), default)
+    return Live(sections=sections, names=names, mpims=mpims, notify=notify, default_level=default, external=external)
+
+
+def level_of_desktop(desktop: object, default: str) -> str:
+    """A `desktop` notification pref as a level. Slack's menu writes `everything`
+    for All new posts and `mentions_dms` for Just mentions; an older client's
+    `mention` or `nothing` notifies at most on mentions, so it reads as Just mentions."""
+    if desktop in (None, "", "default"):
+        return default
+    return ALL_POSTS if desktop == "everything" else JUST_MENTIONS
 
 
 def keychain_set(account: str, secret: str) -> None:

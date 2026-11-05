@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .slack import Live
-from .util import atomic_write
+from .util import MUTED, atomic_write
 
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "slack-sections"
@@ -24,10 +24,10 @@ class Base:
     sections: dict[str, tuple[str, str]]  # custom section id -> (name, emoji)
     order: list[str]
     assign: dict[str, str]
-    muted: set[str]
+    notify: dict[str, str]  # conversation -> its level
     names: dict[str, str]
     managed: set[str]  # custom section ids the file listed at that sync
-    muted_listed: set[str]  # conversations the file's `muted` listed at that sync
+    listed: dict[str, str]  # conversation -> level, for each one the file's level lists named at that sync
 
 
 def base_path(domain: str) -> Path:
@@ -43,14 +43,15 @@ def load_base(domain: str) -> Base | None:
         sections={k: (v[0], v[1]) for k, v in data["sections"].items()},
         order=data["order"],
         assign=data["assign"],
-        muted=set(data["muted"]),
+        # A snapshot from before levels recorded only which conversations were muted.
+        notify=data.get("notify") or {c: MUTED for c in data.get("muted", [])},
         names=data["names"],
         managed=set(data["managed"]),
-        muted_listed=set(data.get("muted_listed", [])),
+        listed=data.get("listed") or {c: MUTED for c in data.get("muted_listed", [])},
     )
 
 
-def save_base(domain: str, live: Live, managed: set[str], muted_listed: set[str],
+def save_base(domain: str, live: Live, managed: set[str], listed: dict[str, str],
               held: list[tuple[str, str]] | None = None, previous: Base | None = None) -> None:
     """Record `live` as the new snapshot, except for the `held` facts (Slack-side
     changes apply left alone), which keep their value from `previous`. Recording those
@@ -62,13 +63,12 @@ def save_base(domain: str, live: Live, managed: set[str], muted_listed: set[str]
         "sections": {s.id: [s.name, s.emoji] for s in live.standard},
         "order": [s.id for s in live.standard],
         "assign": dict(live.assignment),  # a copy: held entries are written into it below
-        "muted": sorted(live.muted),
+        "notify": dict(live.notify),  # a copy, like assign
         "names": live.names,
         "managed": sorted(managed & {s.id for s in live.standard}),
-        "muted_listed": sorted(muted_listed),
+        "listed": listed,
     }
     if previous:
-        muted = set(data["muted"])
         for kind, key in held or []:
             if kind == "section" and key in previous.sections:
                 data["sections"][key] = list(previous.sections[key])
@@ -76,9 +76,11 @@ def save_base(domain: str, live: Live, managed: set[str], muted_listed: set[str]
                 data["assign"][key] = previous.assign[key]
             elif kind == "order":
                 data["order"] = previous.order
-            elif kind == "mute":
-                (muted.add if key in previous.muted else muted.discard)(key)
-        data["muted"] = sorted(muted)
+            elif kind == "notify":
+                if key in previous.notify:
+                    data["notify"][key] = previous.notify[key]
+                else:
+                    data["notify"].pop(key, None)
     path = base_path(domain)
     if path.exists():
         # Keep earlier snapshots, so the sidebar as it stood before a run can

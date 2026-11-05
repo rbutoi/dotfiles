@@ -9,7 +9,7 @@ import tomlkit
 import tomlkit.exceptions
 from tomlkit.items import AoT, Table
 
-from .util import die, normalize_domain, normalize_emoji
+from .util import LEVELS, die, normalize_domain, normalize_emoji
 
 
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "slack-sections"
@@ -20,7 +20,7 @@ class CfgSection:
     id: str | None
     name: str
     emoji: str
-    mute: bool | None
+    notify: str | None  # the level for every channel in it, or None to leave theirs alone
     refs: list[str]
     table: Table
 
@@ -33,8 +33,7 @@ class Config:
     manage_order: bool
     sections: list[CfgSection]
     unsectioned: list[str] | None
-    muted: list[str]
-    unmuted: list[str]
+    levels: dict[str, list[str]]  # level -> the refs its top-level list names
     leave: list[str]
 
 
@@ -52,7 +51,9 @@ def load_config(path: Path) -> Config:
     except tomlkit.exceptions.TOMLKitError as e:  # e.g. a key given twice in one table
         die(f"{path}: {e}; check the table it names for a repeated key")
     data = doc.unwrap()
-    known = {"workspace", "manage_order", "muted", "unmuted", "leave", "unsectioned", "section"}
+    known = {"workspace", "manage_order", *LEVELS, "leave", "unsectioned", "section"}
+    if "unmuted" in data:
+        die(f"{path}: `unmuted` is now `all_posts` (or `just_mentions`, to unmute to mentions only)")
     for key in set(data) - known:
         print(f"warning: {path}: unknown key {key!r} ignored", file=sys.stderr)
     if not isinstance(data.get("workspace"), str):
@@ -63,14 +64,16 @@ def load_config(path: Path) -> Config:
         t = table.unwrap()
         if not isinstance(t.get("name"), str) or not t["name"]:
             die(f"{path}: section #{i + 1} has no name")
-        if "mute" in t and not isinstance(t["mute"], bool):
-            die(f"{path}: section {t['name']!r}: mute must be true or false")
+        if "mute" in t:
+            die(f"{path}: section {t['name']!r}: `mute` is now `notify`: one of {', '.join(map(repr, LEVELS))}")
+        if t.get("notify", LEVELS[0]) not in LEVELS:
+            die(f"{path}: section {t['name']!r}: notify must be one of {', '.join(map(repr, LEVELS))}")
         sections.append(
             CfgSection(
                 id=t.get("id") or None,
                 name=t["name"],
                 emoji=normalize_emoji(str(t.get("emoji") or "")),
-                mute=t.get("mute"),
+                notify=t.get("notify"),
                 refs=str_list(t.get("channels", []), f"section {t['name']!r} channels"),
                 table=table,
             )
@@ -82,8 +85,7 @@ def load_config(path: Path) -> Config:
         manage_order=bool(data.get("manage_order", False)),
         sections=sections,
         unsectioned=str_list(data["unsectioned"], "unsectioned") if "unsectioned" in data else None,
-        muted=str_list(data.get("muted", []), "muted"),
-        unmuted=str_list(data.get("unmuted", []), "unmuted"),
+        levels={level: str_list(data.get(level, []), level) for level in LEVELS},
         leave=str_list(data.get("leave", []), "leave"),
     )
     validate(cfg)
@@ -103,8 +105,13 @@ def validate(cfg: Config) -> None:
             if key in seen:
                 die(f"{cfg.path}: {ref!r} is in both {seen[key]} and {where}")
             seen[key] = where
-    if both := {normalize_ref(r) for r in cfg.muted} & {normalize_ref(r) for r in cfg.unmuted}:
-        die(f"{cfg.path}: in both muted and unmuted: {', '.join(sorted(both))}")
+    listed: dict[str, str] = {}
+    for level, refs in cfg.levels.items():
+        for ref in refs:
+            key = normalize_ref(ref)
+            if key in listed:
+                die(f"{cfg.path}: {ref!r} is in both {listed[key]} and {level}")
+            listed[key] = level
 
 
 def env_config_path() -> Path | None:

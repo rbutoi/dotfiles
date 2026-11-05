@@ -20,7 +20,7 @@ def test_round_trip(env):
     # plan right after pull: nothing to do
     cmd_apply(load_config(cfg_path), dry_run=True)
 
-    # edit the file: new section, mute policy, move, rename, leave, drop Misc, order
+    # edit the file: new section, notify policy, move, rename, leave, drop Misc, order
     text = cfg_path.read_text()
     text = text.replace("manage_order = false", "manage_order = true")
     text = text.replace('leave = []', 'leave = ["triage-old"]')
@@ -32,7 +32,7 @@ def test_round_trip(env):
 [[section]]
 name = "Bots"
 emoji = ":robot_face:"
-mute = true
+notify = "muted"
 channels = ["alerts", "feed", "random"]
 
 [[section]]
@@ -77,7 +77,7 @@ id = "Lplat"''', 1)
     cfg = load_config(cfg_path)
     print(cfg_path.read_text())
     assert "help-platform" in (cfg.unsectioned or [])
-    assert "platform" in cfg.muted
+    assert "platform" in cfg.levels["muted"]
     assert next(s for s in cfg.sections if s.name == "Bots").id == "Lnew1"
     assert "# my bots" in cfg_path.read_text() and "# renamed" in cfg_path.read_text()
 
@@ -98,7 +98,7 @@ id = "Lplat"''', 1)
     cfg_path.write_text(text)
     plan = make_plan(load_config(cfg_path), fetch_live(fake), load_base("myteam.slack.com"))
     print([c.summary for c in plan.changes])
-    assert any(c.kind == "mute" and not c.value and c.cids == ["C0PLAT0001"] for c in plan.changes)
+    assert any(c.kind == "notify" and c.level == "all_posts" and c.cids == ["C0PLAT0001"] for c in plan.changes)
 
     # deleting a section from the file deletes it; declining keeps it pending
     text = cfg_path.read_text()

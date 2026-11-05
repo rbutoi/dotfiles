@@ -2,7 +2,7 @@
 Slack Sections
 ==============
 Manage a Slack sidebar (custom sections, which channel sits in which section,
-which channels are muted, which to leave) as a TOML file, and keep the file and
+how each one notifies you, which to leave) as a TOML file, and keep the file and
 Slack converging on each other.
 
     slack_sections.py login myteam          # store a session token + cookie in the Keychain
@@ -11,7 +11,7 @@ Slack converging on each other.
     slack_sections.py apply                 # TOML -> Slack, after one yes to the whole plan
 
 `apply` prints every change as a before -> after table, grouped by what kind of
-change it is (sections, moves, mutes, leaves, deletes) with a count for each,
+change it is (sections, moves, notification levels, leaves, deletes) with a count for each,
 and changes nothing in Slack without a single yes to all of it. One question
 over a table you can read, rather than a question per change: a run of prompts
 trains you to answer `y` without reading, which is how a whole sidebar gets
@@ -30,7 +30,7 @@ leaving) is the public Web API, which accepts the same session.
     users.channelSections.delete                  channel_section_id
     users.channelSections.channels.bulkUpdate     insert / remove: JSON [{channel_section_id, channel_ids}]
     users.prefs.get                               prefs.all_notifications_prefs (a JSON string)
-    users.prefs.setNotifications                  name=muted, value, global=false, channel_id
+    users.prefs.setNotifications                  name=muted|desktop|mobile, value, global=false, channel_id
     users.conversations, conversations.leave      public
 
 Quirks that shape the code, as observed by other clients of these endpoints
@@ -88,8 +88,11 @@ The file
 --------
     workspace = "myteam.slack.com"
     manage_order = false     # true: [[section]] order is the sidebar order
-    muted = ["github-status"]    # mute these, whatever their section says
-    unmuted = []                 # unmute these, whatever their section says
+    # Notification levels, by the names of Slack's "Notify you about..." menu.
+    # These lists win over a section's `notify`.
+    all_posts = []                      # All new posts
+    just_mentions = ["team-cocotaa"]    # Just mentions
+    muted = ["github-status"]           # Mute and hide
     leave = ["triage-old-incident"]
     unsectioned = ["random"]     # Slack's built-in Channels section
 
@@ -97,7 +100,7 @@ The file
     id = "L0123ABCD"         # written by `pull`; leave it out for a new section
     name = "Bots and alerts"
     emoji = "robot_face"
-    mute = true              # optional: mute (or with false, unmute) all of these
+    notify = "muted"         # optional: the level for all of these (all_posts, just_mentions, muted)
     channels = ["github-status", "C0B1USRTYKV"]
 
 Channels are named without `#`, or by ID (which survives a rename and is the
@@ -112,18 +115,25 @@ What the file manages, and what it leaves alone:
   - A channel listed under a section is moved there. A channel Slack has in a section
     the file manages, but which the file no longer lists anywhere, goes back to
     Channels. Channels in unmanaged sections stay put.
-  - Muting is managed only where the file says something: `muted`/`unmuted`, or
-    the `mute` of the section the file lists it in. A channel with neither is
-    never muted or unmuted, with one exception: taking a channel out of `muted`
-    unmutes it, rather than leaving it muted with nothing in the file saying so.
+  - A notification level is managed only where the file says something: one of
+    the three level lists, or the `notify` of the section the file lists it in. A
+    channel with neither keeps whatever level it has, with one exception: taking a
+    channel out of a level list puts it back on the workspace default (your global
+    notification setting), rather than leaving it where the list put it with nothing
+    in the file saying so. `pull` lists only the channels whose level differs from
+    that default; the rest follow it.
+  - Slack stores the level as the channel's `desktop` and `mobile` prefs
+    (`everything` for All new posts, `mentions_dms` for Just mentions), with Mute
+    and hide as a separate `muted` pref on top, so unmuting returns a channel to
+    the level it had. A channel with no level of its own follows the global one.
   - `leave` leaves channels you are in. Leaving is the one change you cannot undo
-    from here (a private channel needs a re-invite), so it is offered one channel
-    at a time, and a channel listed there is never moved or muted on the way out.
+    from here (a private channel needs a re-invite), so the table shows it in
+    capitals, and a channel listed there is never moved or re-leveled on the way out.
   - A channel shared with another organization (Slack Connect) always sits in
     Slack's External connections section, so its owner can tell at a glance
     that people outside the company read it. The file cannot place one in a
     section, and one found in a section the file manages is moved back. Its
-    mute is managed like any other channel's.
+    notification level is managed like any other channel's.
 
 Eventual consistency
 --------------------
@@ -131,7 +141,7 @@ Both directions run against a snapshot of Slack as it stood at the last
 successful pull or apply, kept in ${XDG_STATE_HOME:-~/.local/state}/slack-sections/<domain>.json.
 Each sync moves the previous one to history/<domain>/<when it was taken>.json
 beside it (the last 100 are kept), so what the sidebar looked like before a run,
-mutes included, stays on record after the run.
+notification levels included, stays on record after the run.
 That snapshot is what turns "the file and Slack disagree" into "who moved":
 
                          file == snapshot          file != snapshot

@@ -9,7 +9,7 @@ from .plan import Change, make_plan, print_plan
 from .resolve import Resolver, is_live_key, match_sections
 from .slack import Live, Slack, SlackError, connect, fetch_live, fetch_sections
 from .snapshot import load_base, save_base
-from .util import UNSECTIONED, ask, die
+from .util import ALL_POSTS, MUTED, UNSECTIONED, ask, die
 
 
 # How long `apply` waits for Slack's reads to catch up with its writes.
@@ -29,6 +29,23 @@ def order_moves(current: list[str], wanted: list[str]) -> list[tuple[str, str]]:
         cur.insert(cur.index(nxt), sid)
         moves.append((sid, nxt))
     return moves
+
+
+def set_level(slack: Slack, cid: str, level: str, current: str | None) -> None:
+    """Muting is its own pref (`muted`), on top of the desktop and mobile levels,
+    which is how the menu's Mute and hide keeps the level to come back to. Slack
+    refuses `default` for a level (internal_error), so All new posts is written as
+    `everything` rather than as "follow the global setting"."""
+    def pref(name: str, value: str) -> None:
+        slack.call("users.prefs.setNotifications", name=name, value=value, channel_id=cid, **{"global": "false"})
+
+    if level == MUTED:
+        pref("muted", "true")
+        return
+    for name in ("desktop", "mobile"):
+        pref(name, "everything" if level == ALL_POSTS else "mentions_dms")
+    if current == MUTED:
+        pref("muted", "false")
 
 
 def execute(change: Change, slack: Slack, live: Live, created: dict[str, str]) -> None:
@@ -68,10 +85,9 @@ def execute(change: Change, slack: Slack, live: Live, created: dict[str, str]) -
             s = by_id[sid]
             slack.call("users.channelSections.set", channel_section_id=sid, name=s.name, emoji=s.emoji,
                        next_channel_section_id=nxt)
-    elif change.kind == "mute":
+    elif change.kind == "notify":
         for cid in change.cids:
-            slack.call("users.prefs.setNotifications", name="muted", value="true" if change.value else "false",
-                       channel_id=cid, **{"global": "false"})
+            set_level(slack, cid, change.level, live.notify.get(cid))
     elif change.kind == "leave":
         slack.call("conversations.leave", channel=change.cids[0])
     elif change.kind == "delete":
@@ -93,8 +109,8 @@ def satisfied(change: Change, live: Live, created: dict[str, str]) -> bool:
         id_set = set(ids)
         current = [s.id for s in live.sections if s.id in id_set]
         return current == ids
-    if change.kind == "mute":
-        return all((c in live.muted) == change.value for c in change.cids)
+    if change.kind == "notify":
+        return all(live.notify.get(c) == change.level for c in change.cids)
     if change.kind == "leave":
         return change.cids[0] not in live.names
     if change.kind == "delete":
@@ -145,6 +161,6 @@ def cmd_apply(cfg: Config, dry_run: bool) -> None:
         print(f"\nAll {len(done)} applied change(s) show up in Slack.")
     keys = [created.get(k, k) for k in match_sections(cfg, live, base)]
     managed = set(filter(is_live_key, keys)) | (base.managed if base else set())
-    save_base(cfg.domain, live, managed, Resolver(live, base).ids(cfg.muted), plan.held, base)
+    save_base(cfg.domain, live, managed, Resolver(live, base).listed(cfg.levels), plan.held, base)
     if created:
         print("New sections get an `id` in the file on the next pull.")

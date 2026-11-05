@@ -6,30 +6,29 @@ from .config import Config
 from .resolve import Resolver, is_live_key, match_sections
 from .slack import Live
 from .snapshot import Base, fact_status, merge_order
-from .util import UNSECTIONED
+from .util import LEVEL_LABELS, LEVELS, UNSECTIONED
 
 
 @dataclass
 class Desired:
     assign: dict[str, str]  # cid -> section key or UNSECTIONED
-    mute: dict[str, bool]
+    notify: dict[str, str]  # cid -> level, for each one the file manages
     leave: list[str]
     warnings: list[str] = field(default_factory=list)
 
 
-def wanted_mute(cid: str, section: str | None, policy: dict[str, bool], muted: set[str], unmuted: set[str],
-                base: Base | None) -> bool | None:
-    """What the file says a conversation's mute should be, or None when the file
-    does not manage it. `section` is where the file puts it; plan and pull both
-    decide mutes here so they cannot disagree."""
-    if cid in muted:
-        return True
-    if cid in unmuted:
-        return False
+def wanted_level(cid: str, section: str | None, policy: dict[str, str], listed: dict[str, str],
+                 base: Base | None, default: str) -> str | None:
+    """The level the file says a conversation should have, or None when the file
+    does not manage it. `listed` maps each conversation in a top-level level list to
+    that level, and `section` is where the file puts it. plan and pull both decide
+    levels here so they cannot disagree."""
+    if cid in listed:
+        return listed[cid]
     if section in policy:
         return policy[section]
-    if base and cid in base.muted_listed:
-        return False  # taken out of `muted` since the last sync
+    if base and cid in base.listed:
+        return default  # taken out of its level list since the last sync
     return None
 
 
@@ -48,7 +47,7 @@ def desired_state(cfg: Config, live: Live, base: Base | None, resolver: Resolver
                 warnings.append(f"{where}: {ref!r} is not a conversation you are in (renamed?); skipped")
         return out
 
-    # A conversation being left is neither moved nor muted on the way out.
+    # A conversation being left is neither moved nor re-leveled on the way out.
     leave = [cid for cid in resolve_all(cfg.leave, "leave") if cid in live.names]
     leaving = set(leave)
 
@@ -67,26 +66,26 @@ def desired_state(cfg: Config, live: Live, base: Base | None, resolver: Resolver
         if cid not in assign and sid in managed and cid not in leaving:
             assign[cid] = UNSECTIONED  # dropped from a section the file manages
 
-    # A section Slack deleted sets no mutes: pull drops it from the file.
-    policy = {k: cs.mute for k, cs in zip(keys, cfg.sections) if cs.mute is not None and not k.startswith("gone:")}
-    muted = set(resolve_all(cfg.muted, "muted"))
-    unmuted = set(resolve_all(cfg.unmuted, "unmuted"))
-    mute: dict[str, bool] = {}
+    # A section Slack deleted sets no levels: pull drops it from the file.
+    policy = {k: cs.notify for k, cs in zip(keys, cfg.sections) if cs.notify and not k.startswith("gone:")}
+    listed = {cid: level for level, refs in cfg.levels.items() for cid in resolve_all(refs, level)}
+    notify: dict[str, str] = {}
     for cid in live.names:
-        if cid not in leaving and (value := wanted_mute(cid, assign.get(cid), policy, muted, unmuted, base)) is not None:
-            mute[cid] = value
-    return Desired(assign, mute, leave, warnings)
+        level = wanted_level(cid, assign.get(cid), policy, listed, base, live.default_level)
+        if cid not in leaving and level is not None:
+            notify[cid] = level
+    return Desired(assign, notify, leave, warnings)
 
 
 @dataclass
 class Change:
-    kind: str  # create, update, move, order, mute, leave, delete
+    kind: str  # create, update, move, order, notify, leave, delete
     summary: str
     key: str = ""  # section key the change is about
     name: str = ""
     emoji: str = ""
     cids: list[str] = field(default_factory=list)
-    value: bool = False
+    level: str = ""  # for a notify change
     order: list[str] = field(default_factory=list)
     rows: list[tuple[str, str, str]] = field(default_factory=list)  # (what, before, after), for the table
 
@@ -189,25 +188,23 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
             changes.append(Change("order", "reorder sections", order=target,
                                   rows=[("top to bottom", before, after)]))
 
-    # mutes: one change per (section, direction)
-    b_muted = base.muted if base else set()
-    b_names = base.names if base else {}
-    groups: dict[tuple[str, bool], list[str]] = {}
-    for cid, value in want.mute.items():
-        current = cid in live.muted
-        status = fact_status(value, current, (cid in b_muted) if cid in b_names else None, have_base and cid in b_names)
+    # notification levels: one change per (section, level)
+    b_notify = base.notify if base else {}
+    groups: dict[tuple[str, str], list[str]] = {}
+    for cid, level in want.notify.items():
+        current = live.notify[cid]
+        status = fact_status(level, current, b_notify.get(cid), cid in b_notify)
         if status == "drift":
-            drift.append(f"{resolver.label(cid)} was {'muted' if current else 'unmuted'} in Slack")
-            held.append(("mute", cid))
+            drift.append(f"{resolver.label(cid)} was set to {LEVEL_LABELS[current].lower()} in Slack")
+            held.append(("notify", cid))
         elif status != "same":
             section = want.assign.get(cid, live_assign.get(cid, UNSECTIONED))
-            groups.setdefault((section, value), []).append(cid)
-    for (section, value), cids in sorted(groups.items(), key=lambda kv: (order_of.get(kv[0][0], 0), not kv[0][1])):
+            groups.setdefault((section, level), []).append(cid)
+    for (section, level), cids in sorted(groups.items(), key=lambda kv: (order_of.get(kv[0][0], 0), LEVELS.index(kv[0][1]))):
         cids = sorted(cids, key=resolver.label)
-        verb = "mute" if value else "unmute"
-        was, now = ("unmuted", "MUTED") if value else ("muted", "unmuted")
-        changes.append(Change("mute", f"{verb} {len(cids)} in {section_label(section)!r}", cids=cids, value=value,
-                              rows=[(resolver.label(c), was, now) for c in cids]))
+        changes.append(Change("notify", f"set {len(cids)} in {section_label(section)!r} to {LEVEL_LABELS[level].lower()}",
+                              cids=cids, level=level,
+                              rows=[(resolver.label(c), LEVEL_LABELS[live.notify[c]], LEVEL_LABELS[level]) for c in cids]))
 
     # leave: one channel per change
     for cid in want.leave:
@@ -259,7 +256,7 @@ KIND_TITLES = {
     "update": "Sections renamed or re-emojied",
     "move": "Channels moved",
     "order": "Section order",
-    "mute": "Mutes changed",
+    "notify": "Notification levels changed",
     "leave": "Channels left",
     "delete": "Sections deleted",
 }

@@ -11,11 +11,11 @@ import tomlkit
 from tomlkit.items import AoT, Comment, Table, Whitespace
 
 from .config import load_config
-from .plan import wanted_mute
+from .plan import wanted_level
 from .resolve import Resolver, match_sections
 from .slack import Live, connect, fetch_live
 from .snapshot import fact_status, load_base, merge_order, save_base
-from .util import UNSECTIONED, ask, atomic_write, die, normalize_domain, normalize_emoji
+from .util import LEVEL_LABELS, LEVELS, UNSECTIONED, ask, atomic_write, die, normalize_domain, normalize_emoji
 
 
 def multiline(items: list[str]) -> Any:
@@ -30,7 +30,7 @@ class ModelSection:
     id: str | None
     name: str
     emoji: str
-    mute: bool | None
+    notify: str | None
     refs: list[str]
     table: Table | None
 
@@ -89,8 +89,9 @@ def render_fresh(domain: str, live: Live) -> str:
     doc.add("workspace", domain)
     doc.add("manage_order", False)
     resolver = Resolver(live, None)
-    doc.add("muted", multiline(sorted(ref_for(c, resolver) for c in live.muted)))
-    doc.add("unmuted", multiline([]))
+    for level in LEVELS:  # only what differs from the workspace default; the rest follow it
+        doc.add(level, multiline(sorted(ref_for(c, resolver) for c, lvl in live.notify.items()
+                                        if lvl == level != live.default_level)))
     doc.add("leave", multiline([]))
     doc.add("unsectioned", multiline(sorted(live.names[c] for c, s in live.assignment.items()
                                             if s == UNSECTIONED and c not in live.mpims | live.external)))
@@ -121,7 +122,8 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
         print(text)
         if ask(f"write this to {path}? [y/N] ") == "y":
             atomic_write(path, text)
-            save_base(domain, live, {s.id for s in live.standard}, set(live.muted))
+            save_base(domain, live, {s.id for s in live.standard},
+                      {c: lvl for c, lvl in live.notify.items() if lvl != live.default_level})
             print(f"wrote {path}")
         return
 
@@ -135,10 +137,11 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
     notes: list[str] = []
     live_by_id = live.by_id
 
-    model = [ModelSection(k, cs.id, cs.name, cs.emoji, cs.mute, list(cs.refs), cs.table)
+    model = [ModelSection(k, cs.id, cs.name, cs.emoji, cs.notify, list(cs.refs), cs.table)
              for k, cs in zip(keys, cfg.sections)]
     unsectioned = list(cfg.unsectioned) if cfg.unsectioned is not None else None
-    muted, unmuted, leave = list(cfg.muted), list(cfg.unmuted), list(cfg.leave)
+    levels = {level: list(refs) for level, refs in cfg.levels.items()}
+    leave = list(cfg.leave)
 
     # sections Slack deleted, sections Slack created, renames
     for m in list(model):
@@ -178,7 +181,8 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
         m.refs = drop_departed(m.refs, f"section {m.name!r}")
     if unsectioned is not None:
         unsectioned = drop_departed(unsectioned, "unsectioned")
-    muted, unmuted, leave = (drop_departed(x, w) for x, w in ((muted, "muted"), (unmuted, "unmuted"), (leave, "leave")))
+    levels = {level: drop_departed(refs, level) for level, refs in levels.items()}
+    leave = drop_departed(leave, "leave")
 
     # assignments
     def where_listed(cid: str) -> str | None:
@@ -232,30 +236,31 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
             target = next(m for m in model if m.key == current)
             target.refs.append(ref_for(cid, resolver))
 
-    # mutes
-    policy = {m.key: m.mute for m in model if m.mute is not None}
-    muted_ids, unmuted_ids = resolver.ids(muted), resolver.ids(unmuted)
+    # notification levels
+    policy = {m.key: m.notify for m in model if m.notify}
+    listed = resolver.listed(levels)
+    b_notify = base.notify if base else {}
     for cid in live.names:
         if cid in leaving:
             continue
         section = where_listed(cid)
         pol = policy.get(section) if section else None
-        wanted = wanted_mute(cid, section, policy, muted_ids, unmuted_ids, base)
-        current = cid in live.muted
-        if wanted is None and not current:
-            continue
-        b = (cid in base.muted) if base and cid in base.names else None
-        # Unmanaged and muted in Slack: nothing in the file to conflict with.
-        status = "edit" if wanted is None else fact_status(wanted, current, b, have_base and b is not None)
-        if status == "same" or (status == "edit" and have_base and wanted is not None and current == b):
-            continue
+        wanted = wanted_level(cid, section, policy, listed, base, live.default_level)
+        current = live.notify[cid]
+        if wanted is None and current == live.default_level:
+            continue  # unmanaged and following the workspace default: nothing to write
+        b = b_notify.get(cid)
+        # Unmanaged but set in Slack: nothing in the file to conflict with.
+        status = "edit" if wanted is None else fact_status(wanted, current, b, cid in b_notify)
+        if status == "same" or (status == "edit" and have_base and wanted is not None and b in (None, current)):
+            continue  # an edit in the file that apply has yet to push
         if status == "conflict":
-            conflicts.append(f"{resolver.label(cid)}: {'muted' if current else 'unmuted'} in Slack; kept the file's")
+            conflicts.append(f"{resolver.label(cid)}: {LEVEL_LABELS[current].lower()} in Slack; kept the file's")
             continue
-        muted, unmuted = resolver.without(muted, cid), resolver.without(unmuted, cid)
-        if pol != current and (current or pol is not None):
-            (muted if current else unmuted).append(ref_for(cid, resolver))
-        muted_ids, unmuted_ids = resolver.ids(muted), resolver.ids(unmuted)
+        levels = {level: resolver.without(refs, cid) for level, refs in levels.items()}
+        if current != pol and not (pol is None and current == live.default_level):
+            levels[current].append(ref_for(cid, resolver))
+        listed = resolver.listed(levels)
 
     # order
     live_index = {s.id: i for i, s in enumerate(live.standard)}
@@ -274,9 +279,11 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
     # write back into the tomlkit document
     doc = cfg.doc
     current_doc = doc.unwrap()
-    for key, value in (("muted", muted), ("unmuted", unmuted), ("leave", leave)):
+    for key, value in (*levels.items(), ("leave", leave)):
         if value != (current_doc.get(key) or []):
-            doc[key] = multiline(value)
+            # A list the file already has keeps its order, with additions at the end;
+            # one this pull creates is written sorted.
+            doc[key] = multiline(value if key in current_doc else sorted(value))
     if unsectioned is not None and unsectioned != cfg.unsectioned:
         doc["unsectioned"] = multiline(unsectioned)
     leads = detach_leads(doc)
@@ -313,7 +320,7 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
             doc.add("section", aot)
 
     managed_after = {m.key for m in model if m.key in live_index} | pending_delete
-    muted_after = resolver.ids(muted)
+    listed_after = resolver.listed(levels)
 
     old_text = path.read_text()
     new_text = attach_leads(tomlkit.dumps(doc), [leads.get(id(m.table), "") for m in model])
@@ -325,7 +332,7 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
         print(f"  conflict: {c}")
     if new_text == old_text:
         print("The file already matches Slack.")
-        save_base(cfg.domain, live, managed_after, muted_after)
+        save_base(cfg.domain, live, managed_after, listed_after)
         return
     sys.stdout.writelines(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
                                                str(path), f"{path} (from Slack)"))
@@ -335,5 +342,5 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
         print("not written")
         return
     atomic_write(path, new_text)
-    save_base(cfg.domain, live, managed_after, muted_after)
+    save_base(cfg.domain, live, managed_after, listed_after)
     print(f"wrote {path}")

@@ -19,6 +19,7 @@ class Fake:
         self.convs = {"C0PLAT0001": "platform", "C0HELP0001": "help-platform", "C0RAND0001": "random",
                       "C0BOTS0001": "alerts", "C0FEED0001": "feed", "C0OLD00001": "triage-old"}
         self.muted = {"C0FEED0001"}
+        self.desktop: dict[str, str] = {}  # per-channel desktop (and mobile) level, when one is set
         self.ext: set[str] = set()
         self.n = 0
         self.calls = []
@@ -39,8 +40,10 @@ class Fake:
         if method == "users.conversations":
             return {"ok": True, "channels": [{"id": k, "name": v, "is_ext_shared": k in self.ext} for k, v in self.convs.items()]}
         if method == "users.prefs.get":
+            channels = {c: {"muted": c in self.muted, **({"desktop": d, "mobile": d} if (d := self.desktop.get(c)) else {})}
+                        for c in self.convs if c in self.muted or c in self.desktop}
             return {"ok": True, "prefs": {"all_notifications_prefs": json.dumps(
-                {"channels": {c: {"muted": True} for c in self.muted}})}}
+                {"global": {"global_desktop": "everything"}, "channels": channels})}}
         if method == "users.channelSections.create":
             assert "emoji" in p
             self.n += 1
@@ -70,7 +73,12 @@ class Fake:
             return {"ok": True}
         if method == "users.prefs.setNotifications":
             assert p["global"] == "false"
-            (self.muted.add if p["value"] == "true" else self.muted.discard)(p["channel_id"])
+            if p["name"] == "muted":
+                (self.muted.add if p["value"] == "true" else self.muted.discard)(p["channel_id"])
+            elif p["value"] == "default":
+                raise SlackError(method, "internal_error")  # as the real one answers
+            elif p["name"] == "desktop":
+                self.desktop[p["channel_id"]] = p["value"]
             return {"ok": True}
         if method == "conversations.leave":
             del self.convs[p["channel"]]

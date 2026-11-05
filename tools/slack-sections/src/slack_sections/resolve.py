@@ -27,6 +27,10 @@ class Resolver:
     def ids(self, refs: list[str]) -> set[str]:
         return {c for r in refs if (c := self.resolve(r))}
 
+    def listed(self, levels: dict[str, list[str]]) -> dict[str, str]:
+        """Each conversation the file's level lists name -> that list's level."""
+        return {cid: level for level, refs in levels.items() for cid in self.ids(refs)}
+
     def without(self, refs: list[str], cid: str) -> list[str]:
         return [r for r in refs if self.resolve(r) != cid]
 

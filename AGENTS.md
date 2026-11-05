@@ -47,7 +47,7 @@ git_maintenance_tick.py --status       # background fetch/maintenance: what's sc
 git_maintenance_tick.py --dry-run
 git_maintenance_tick.py --force --repo ~/dev/x
 
-slack_sections.py login <workspace>    # Slack sidebar sections and mutes as TOML; configs in ~/.config/slack-sections (private-dots)
+slack_sections.py login <workspace>    # Slack sidebar sections and notification levels as TOML; configs in ~/.config/slack-sections (private-dots)
 slack_sections.py plan|apply|pull      # apply shows a before -> after table and asks once; pull asks before rewriting the file
 ```
 
