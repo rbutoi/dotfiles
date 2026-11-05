@@ -26,10 +26,23 @@ A branch is finished when nothing on it is left to come back for:
 - its tip is already in the default branch, which is what an untouched
   `worktree-*` branch looks like; or
 - merging it into the default branch would change nothing (`git merge-tree`),
-  which catches squash merges and work that landed under another branch name.
+  which catches squash merges and work that landed under another branch name; or
+- every commit past the default branch also exists on a remote-tracking ref, by
+  commit or by patch-id (`git patch-id --stable`), so it can be fetched back: a
+  branch that was pushed, a stack whose commits live on its PRs' branches, a local
+  copy that was rebased. A merge commit counts only when the remote has that very
+  commit, since its conflict resolutions have no patch-id to match.
 
-An open PR, or commits the default branch and every closed PR lack, keeps a
-branch. A worktree is judged by the same rules applied to its HEAD (a detached
+An open PR, or commits that exist only in this clone (not in the default branch,
+not on a closed PR, not on any remote branch), keeps a branch. When some of
+those commits match a remote branch's by author and date, the list says so: that is
+the mark of a rebase whose conflicts changed the patch, usually scratch from an
+earlier attempt, but nothing there proves the later version kept every change. A test branch, one named like `fix/tmp/...` or `...-tmp-...`, that is an open PR's branch plus
+a throwaway commit is how a change gets its CI run before it is ready, and the next run reuses it,
+so it is kept and flagged instead of judged by the rules above. Its PR is found by walking the
+branch's first-parent commits below its own and asking which open PR's branch holds one.
+
+A worktree is judged by the same rules applied to its HEAD (a detached
 HEAD is a branch with no name and no PR), and goes only when it is also clean,
 unlocked, and no process has its cwd inside it. A worktree that is kept keeps
 its branch, which is how the main checkout's branch is protected.
@@ -49,16 +62,32 @@ branches (they never had a PR), and it leaves the worktree registrations behind.
 Why not `git branch --merged`: the repos this is for squash-merge, so a merged
 branch is never an ancestor of main. Branches are deleted regardless of merge state
 for the same reason, after the checks above, and only if the tip has not moved since.
+The output is one ruled table, rows grouped by what happens to them and why, sized to the
+terminal (`COLUMNS` when piped). A worktree and its branch share a row, and a row is one line: its
+note, if it has one, is the last column, cut with `…` where it does not fit. `-v` writes every note
+out in full under its row, adds each PR's title and size, and lists the kept branches that have
+no worktree.
+
+A worktree named `agent-<hex>` (and its leftover `worktree-agent-<hex>` branch) was made for a
+subagent that Claude Code ran with `isolation: worktree`. Its transcript sits at
+`<claude config>/projects/*/<session>/subagents/agent-<hex>.meta.json`, and `<session>` is the
+session that spawned it, so the row's note names that session by its title and `-v` adds the
+subagent's task and the `claude --resume` command that reopens it.
+
 Removal runs concurrently: the worktrees side by side (deleting a `node_modules` is the
 slow part), then every branch in one `update-ref` transaction.
 
 Every check is one git call for all branches (`for-each-ref` with ahead-behind,
-`merge-tree --stdin`, `cat-file --batch-check`; git 2.41+). PRs are looked up by
-the local branch names only, in GraphQL batches that run concurrently with each
+`merge-tree --stdin`, `cat-file --batch-check`, one `log | patch-id` pass; git 2.41+). PRs are looked up by
+the local branch names only (plus one paged query for every open PR, made only when a test
+branch exists), in GraphQL batches that run concurrently with each
 other and with the fetch: `gh pr list --state all` pages through every PR in the
 repo one page at a time, which took 13s on a repo with a few thousand. The PR
 lookup needs `gh` and the network; without them only the PR-free rules apply,
-which never remove work that exists only locally. jj repos are refused: use
+which never remove work that exists only locally. The remote-branch rule is not one of them: a
+pushed branch may have an open PR, so it needs that branch's PR lookup to have succeeded and
+otherwise keeps the branch, saying why. A failed lookup of the open PRs likewise keeps every
+test branch. jj repos are refused: use
 `worktree-hook.py prune`.
 """
 
@@ -70,6 +99,8 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
+from collections import Counter
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from datetime import datetime
 from dataclasses import dataclass, field
@@ -86,6 +117,10 @@ REGENERABLE = (
     "coverage", ".next", ".turbo", "*.tsbuildinfo", ".DS_Store", "uv.lock",
     ".rush", "rush-logs", "cdk.out",
 )
+
+# A throwaway branch for running a PR's CI with a temporary change: `fix/tmp/x`, `fix/tmp-x`, `fix/PLA-1-tmp-x`.
+TEST_BRANCH = re.compile(r"(^|[/-])tmp([/-]|$)")
+TEST_DEPTH = 12  # commits below its own that are checked for the open PR a test branch was cut from
 
 # Everything slow is a subprocess, so threads are enough to overlap them.
 POOL = ThreadPoolExecutor(max_workers=8)
@@ -158,6 +193,103 @@ class Repo:
             result[name] = {h for h, ahead in zip(order, counts[::2]) if ahead == "0"}
         return result
 
+    def on_remote(self, tips: set[str]) -> tuple[set[str], dict[str, str]]:
+        """(the tips whose every commit past the default branch is also on a remote-tracking ref,
+        a note per other tip naming the remote branches its commits were rebased from)."""
+        if not tips:
+            return set(), {}
+        ours = [*sorted(tips), f"^{self.default}", "--"]
+        # Children before parents, so walking it backwards visits a commit after its parents.
+        parents, author = {}, {}
+        for line in self.out("log", "--topo-order", "--format=%H %ae %at %P", *ours).splitlines():
+            c, email, when, *ps = line.split()
+            parents[c], author[c] = ps, (email, when)
+        # What the remote has that the default branch lacks, keyed by who wrote it and when.
+        remote, remote_by_author = set(), {}
+        for line in self.out("log", "--remotes=origin", "--format=%H %ae %at", *ours[len(tips):]).splitlines():
+            c, *key = line.split()
+            remote.add(c)
+            remote_by_author[tuple(key)] = c
+        # One pass fingerprints both sides. Empty commits have no patch-id and nothing to lose.
+        with subprocess.Popen(["git", "log", "--no-merges", "--no-ext-diff", "-p", "--format=commit %H",
+                               "--remotes=origin", *ours], cwd=self.root, stdout=subprocess.PIPE, text=True) as log:
+            ids = subprocess.run(["git", "patch-id", "--stable"], cwd=self.root, stdin=log.stdout,
+                                 capture_output=True, text=True).stdout
+        patch = {c: p for p, c in (line.split() for line in ids.splitlines())}
+        remote_patches = {patch[c] for c in remote if c in patch}
+        on, safe = {}, {}
+        for c in reversed(list(parents)):
+            on[c] = c in remote or (len(parents[c]) < 2 and (c not in patch or patch[c] in remote_patches))
+            # A parent outside `parents` is on the default branch's side.
+            safe[c] = on[c] and all(safe.get(p, True) for p in parents[c])
+
+        # A rebase keeps a commit's author and date but changes its patch whenever a conflict was resolved
+        # or the base moved under it, so a local commit that matches a remote one on those, though not
+        # on patch, is a rebased copy. Authorship can collide, so this only annotates; it never decides.
+        notes = {}
+        for tip in tips - {t for t in tips if safe.get(t)}:
+            seen, stack, only_here, copies = set(), [tip], 0, []
+            while stack:
+                c = stack.pop()
+                if c in seen or c not in parents:
+                    continue
+                seen.add(c)
+                stack.extend(parents[c])
+                if not on[c] and len(parents[c]) < 2:
+                    if copy := remote_by_author.get(author[c]):
+                        copies.append(copy)
+                    else:
+                        only_here += 1
+            if copies:
+                # A stack's commits sit on every branch above them, so name the branches that hold the most.
+                tally = Counter(n for c in copies[:5] for n in self.out("branch", "-r", "--contains", c).split()
+                                if n != "->" and not n.endswith("/HEAD"))
+                total = len(copies) + only_here
+                how = "all look" if not only_here else f"{len(copies)} look"
+                notes[tip] = f"{total} unpushed, {how} rebased from {tally.most_common(1)[0][0]}"
+        return {t for t in tips if safe.get(t)}, notes
+
+    def test_parents(self, tips: dict[str, str], open_prs: dict[str, dict]) -> dict[str, dict]:
+        """The open PR each test branch (name to tip) was cut from, for those that have one.
+
+        A test branch is a PR's branch plus a commit or two that only exist to trigger CI, so an open PR's
+        branch containing a commit below the branch's own names the PR. If the PR was rebased and
+        force-pushed since, no branch contains that commit any more, but the rebased copy keeps its
+        author and date, so a commit matching on those finds it. The PR comes back with `rebased` set."""
+        def holders(commit: str, skip: str) -> list[dict]:
+            held = self.out("for-each-ref", "--contains", commit, "--format=%(refname:short)",
+                            "refs/remotes/origin/").split()
+            return [open_prs[n] for n in (h.removeprefix("origin/") for h in held) if n in open_prs and n != skip]
+
+        def below(name: str, tip: str) -> list[tuple[str, tuple[str, str]]]:
+            """The commits under the branch's own, nearest first, with their author and date."""
+            lines = self.out("log", "--first-parent", "-n", str(TEST_DEPTH + 1), "--format=%H %ae %at", tip,
+                             f"^{self.default}").splitlines()
+            return [(c, (e, t)) for c, e, t in (line.split() for line in lines[1:])]
+
+        def contained(item: tuple[str, str]) -> dict | None:
+            name, tip = item
+            for c, _ in below(name, tip):
+                # A stack's upper PRs contain the lower ones' commits; the lowest was opened first.
+                if prs := holders(c, name):
+                    return min(prs, key=lambda pr: pr["number"])
+            return None
+
+        found = {name: pr for (name, _), pr in zip(tips.items(), POOL.map(contained, tips.items())) if pr}
+        missing = {n: t for n, t in tips.items() if n not in found}
+        if missing:
+            by_author: dict[tuple[str, str], list[str]] = {}
+            for line in self.out("log", "--remotes=origin", "--format=%H %ae %at", f"^{self.default}").splitlines():
+                c, e, t = line.split()
+                by_author.setdefault((e, t), []).append(c)
+            for name, tip in missing.items():
+                for c, key in below(name, tip):
+                    prs = [pr for copy in by_author.get(key, []) if copy != c for pr in holders(copy, name)]
+                    if prs:
+                        found[name] = {**min(prs, key=lambda pr: pr["number"]), "rebased": True}
+                        break
+        return found
+
     def absorbed(self, tips: set[str]) -> set[str]:
         """The tips whose merge into the default branch changes nothing."""
         def merge(batch: list[str]) -> set[str]:
@@ -185,8 +317,12 @@ class Branch:
     ahead: int  # commits not in the default branch
     date: datetime  # the tip's commit date, which the lists are sorted by
     finished: bool = False
-    reason: str = ""
+    # What the table groups by: groups sort by rank, `group` is the heading, `detail` is the per-row remark.
+    rank: int = 12
+    group: str = ""
+    detail: str = ""
     pr: dict | None = None  # the PR the verdict rests on, shown beside the name
+    parent_pr: dict | None = None  # for a test branch, the open PR it was cut from
 
 
 @dataclass
@@ -235,15 +371,21 @@ PR_BATCH = 50  # most branch names per GraphQL request; the requests run concurr
 PrLookup = list[tuple[list[str], Future]]
 
 
-def start_pr_lookup(repo: Repo) -> PrLookup:
-    """Ask origin's GitHub repo for each local branch's PRs, one request per batch, without waiting."""
+def github_origin(repo: Repo) -> tuple[str, str, str] | None:
+    """(host, owner, name) of origin when `gh` can ask it about PRs."""
     url = repo.git("remote", "get-url", "origin", check=False).stdout.strip()
     # scp-style `git@host:owner/name.git` or `scheme://[user@]host[:port]/owner/name[.git]`.
     m = re.fullmatch(r"(?:\w+://)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/]([^/]+)/(.+?)(?:\.git)?/?", url)
     if not shutil.which("gh") or not m or "github" not in m[1]:
+        return None
+    return m[1], m[2], m[3]
+
+
+def start_pr_lookup(repo: Repo, names: list[str]) -> PrLookup:
+    """Ask origin's GitHub repo for each local branch's PRs, one request per batch, without waiting."""
+    if not (origin := github_origin(repo)):
         return []
-    host, owner, name = m.groups()
-    names = repo.out("for-each-ref", "--format=%(refname:short)", "refs/heads/").splitlines()
+    host, owner, name = origin
     lookups = []
     for batch in chunks(names, PR_BATCH):
         # A JSON string literal is a valid GraphQL one, so json.dumps quotes any branch name.
@@ -255,6 +397,42 @@ def start_pr_lookup(repo: Repo) -> PrLookup:
                 "-f", f"query={query}"]
         lookups.append((batch, POOL.submit(run, args, repo.root, False)))
     return lookups
+
+
+OPEN_PRS_QUERY = """query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 100, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number title url headRefName isCrossRepository }
+    }
+  }
+}"""
+
+
+def fetch_open_prs(repo: Repo, origin: tuple[str, str, str]) -> dict[str, dict] | None:
+    """Every open same-repo PR by head branch name, paged 100 at a time; None if the lookup fails."""
+    host, owner, name = origin
+    prs: dict[str, dict] = {}
+    cursor = None
+    while True:
+        args = ["gh", "api", "graphql", "--hostname", host, "-f", f"owner={owner}", "-f", f"name={name}",
+                "-f", f"query={OPEN_PRS_QUERY}", *(["-f", f"cursor={cursor}"] if cursor else [])]
+        p = run(args, repo.root, False)
+        if p.returncode != 0:
+            print(f"{YELLOW}open PR lookup failed, keeping the test branches: {p.stderr.strip()}{RESET}", file=sys.stderr)
+            return None
+        page = json.loads(p.stdout)["data"]["repository"]["pullRequests"]
+        prs.update({pr["headRefName"]: pr for pr in page["nodes"] if not pr["isCrossRepository"]})
+        if not page["pageInfo"]["hasNextPage"]:
+            return prs
+        cursor = page["pageInfo"]["endCursor"]
+
+
+def start_open_prs(repo: Repo, names: list[str]) -> Future | None:
+    """The open PRs, fetched in the background, but only for a repo that has a test branch to place."""
+    if not any(TEST_BRANCH.search(n) for n in names) or not (origin := github_origin(repo)):
+        return None
+    return POOL.submit(fetch_open_prs, repo, origin)
 
 
 def finish_pr_lookup(lookups: PrLookup) -> dict[str, list[dict]]:
@@ -272,21 +450,42 @@ def finish_pr_lookup(lookups: PrLookup) -> dict[str, list[dict]]:
     return by_head
 
 
-def judge(repo: Repo, b: Branch, prs: list[dict], behind: set[str], absorbed: set[str]) -> None:
+def judge(repo: Repo, b: Branch, prs: list[dict], behind: set[str], absorbed: set[str],
+          preserved: set[str], rebased: dict[str, str], test_parent: dict[str, dict], pr_known: bool,
+          tests_unknown: bool) -> None:
+    def verdict(rank: int, group: str, detail: str = "", finished: bool = False) -> None:
+        b.rank, b.group, b.detail, b.finished = rank, group, detail, finished
+
     if open_pr := next((p for p in prs if p["state"] == "OPEN"), None):
-        b.pr, b.reason = open_pr, "PR is open"
+        b.pr = open_pr
+        verdict(10, "PR is open")
+        return
+    if parent := test_parent.get(b.name):
+        b.parent_pr = parent
+        since = " (since rebased)" if parent.get("rebased") else ""
+        verdict(11, "Test branch on top of an open PR", f"cut from {parent['headRefName']}{since}")
+        return
+    if tests_unknown and b.ahead and TEST_BRANCH.search(b.name):
+        verdict(11, "Test branch; its open PR could not be looked up", "kept until the lookup works")
         return
     for pr in prs:
         if pr["headRefOid"] == b.tip or pr["headRefOid"] in behind:
-            b.pr, b.finished, b.reason = pr, True, "every commit is on the PR"
+            b.pr = pr
+            verdict(0, "PR merged or closed; every commit is on it", finished=True)
             return
     b.pr = max(prs, key=lambda p: p["number"]) if prs else None
     if b.ahead == 0:
-        b.finished, b.reason = True, f"nothing beyond {repo.default}"
+        verdict(1, f"Nothing beyond {repo.default}", finished=True)
     elif b.tip in absorbed:
-        b.finished, b.reason = True, f"changes already in {repo.default}"
+        verdict(2, f"Changes already in {repo.default}", "squashed, or landed under another branch", finished=True)
+    elif b.tip in preserved and pr_known:
+        verdict(3, "Every commit is on a remote branch", finished=True)
     else:
-        b.reason = f"{b.ahead} commit(s) not in {repo.default}" + (" or the PR" if prs else "")
+        detail = f"{plural(b.ahead, 'commit')}" + (" beyond the PR" if prs else "")
+        if b.tip in preserved:
+            # Pushed work is safe, but a pushed branch may well have an open PR, which keeps it.
+            detail += "; all pushed, but the PR lookup failed, so one may be open"
+        verdict(12, f"Commits not in {repo.default}", detail + (f"; {rebased[b.tip]}" if b.tip in rebased else ""))
 
 
 def cwd_holders() -> dict[str, list[str]] | None:
@@ -312,6 +511,47 @@ def in_use(path: Path, holders: dict[str, list[str]] | None) -> list[str]:
         return ["unknown processes (no lsof to check)"]
     p = path.resolve()
     return [h for cwd, hs in holders.items() if Path(cwd).is_relative_to(p) for h in hs]
+
+
+@dataclass
+class Origin:
+    session: str  # id of the Claude Code session that spawned the subagent
+    title: str
+    task: str  # what the subagent was asked to do, as the parent described it
+
+
+def agent_origin(name: str) -> Origin | None:
+    """The session behind an `agent-<hex>` worktree or `worktree-agent-<hex>` branch, if its transcript is still on disk."""
+    m = re.fullmatch(r"(?:worktree-)?agent-([0-9a-f]+)", name)
+    if not m:
+        return None
+    root = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    meta = next(root.glob(f"*/*/subagents/agent-{m[1]}.meta.json"), None)
+    if not meta:
+        return None
+    session = meta.parent.parent.name
+    try:
+        task = json.loads(meta.read_text()).get("description", "")
+    except (OSError, ValueError):
+        task = ""
+    # The title is a record repeated through the transcript; the last of each kind is current, and a
+    # name the user gave it beats the generated one.
+    last: dict[str, str] = {}
+    try:
+        with open(meta.parent.parent.with_suffix(".jsonl")) as f:
+            for line in f:
+                for kind in ("custom-title", "ai-title"):
+                    if f'"type":"{kind}"' in line.replace('"type": "', '"type":"'):
+                        last[kind] = line
+    except OSError:
+        pass
+    for kind, key in (("custom-title", "customTitle"), ("ai-title", "aiTitle")):
+        if kind in last:
+            try:
+                return Origin(session, json.loads(last[kind])[key], task)
+            except (ValueError, KeyError):
+                pass
+    return Origin(session, session[:8], task)
 
 
 def plural(n: int, noun: str) -> str:
@@ -343,7 +583,7 @@ def unsaved(path: Path, extra: list[str]) -> tuple[str, str]:
                 added, deleted = added + int(a), deleted + int(d)
         parts = ([f"{plural(tracked, 'file')} +{added} -{deleted}"] if tracked else []) + \
                 ([f"{untracked} untracked"] if untracked else [])
-        dirty = "uncommitted: " + ", ".join(parts)
+        dirty = ", ".join(parts)
     precious = [p for p in (e[3:].rstrip("/") for e in entries if e.startswith("!! "))
                 if not any(fnmatch(Path(p).name, g) for g in REGENERABLE)
                 and not any(fnmatch(p, g) for g in extra)]
@@ -351,7 +591,8 @@ def unsaved(path: Path, extra: list[str]) -> tuple[str, str]:
     return dirty, ", ".join(precious[:5]) + more
 
 
-def plan(repo: Repo, pr_lookup: PrLookup, holders: Future, delete_ignored: bool) -> Plan:
+def plan(repo: Repo, pr_lookup: PrLookup, holders: Future, delete_ignored: bool,
+         open_prs: Future | None) -> Plan:
     # `worktree prune --verbose` reports on stderr.
     result = Plan(stale=repo.git("worktree", "prune", "--dry-run", "--verbose").stderr.splitlines())
     main, *others = list_worktrees(repo)
@@ -366,37 +607,48 @@ def plan(repo: Repo, pr_lookup: PrLookup, holders: Future, delete_ignored: bool)
                 for wt in others if wt.branch is None}
 
     everything = [*branches.values(), *detached.values()]
-    absorbed = repo.absorbed({b.tip for b in everything if b.ahead})
+    ahead_tips = {b.tip for b in everything if b.ahead}
+    on_remote = POOL.submit(repo.on_remote, ahead_tips)
+    absorbed = repo.absorbed(ahead_tips)
     prs = finish_pr_lookup(pr_lookup)
     behind = repo.behind(repo.present({pr["headRefOid"] for ps in prs.values() for pr in ps}))
+    preserved, rebased = on_remote.result()
+    tests = {n: b.tip for n, b in branches.items() if TEST_BRANCH.search(n) and b.ahead}
+    open_now = open_prs.result() if open_prs else None
+    test_parent = repo.test_parents(tests, open_now) if tests and open_now is not None else {}
+    tests_unknown = open_prs is not None and open_now is None
     for b in everything:
-        judge(repo, b, prs.get(b.name, []), behind.get(b.name, set()), absorbed)
+        # A branch whose PR lookup failed, or never ran, has an unknown PR; a detached HEAD has none.
+        judge(repo, b, prs.get(b.name, []), behind.get(b.name, set()), absorbed, preserved, rebased, test_parent,
+              pr_known=not b.name or b.name in prs, tests_unknown=tests_unknown)
 
-    reasons: dict[Path, str] = {}
+    # Why a worktree stays, as the (rank, group, detail) of the table row it is listed under.
+    reasons: dict[Path, tuple[int, str, str]] = {}
     for wt in others:
         b = branches[wt.branch] if wt.branch else detached[wt.path]
         if not b.finished:
-            reasons[wt.path] = b.reason
+            reasons[wt.path] = (b.rank, b.group, b.detail)
         elif wt.locked:
-            reasons[wt.path] = "locked"
+            reasons[wt.path] = (13, "Locked", "")
         elif users := in_use(wt.path, holders.result()):
-            reasons[wt.path] = "in use by " + ", ".join(users[:3])
+            reasons[wt.path] = (14, "In use by a process", ", ".join(users[:3]))
     extra = repo.git("config", "--get-all", "prunebranches.regenerable", check=False).stdout.split()
     candidates = [wt.path for wt in others if wt.path not in reasons]
     for path, (dirty, ignored) in zip(candidates, POOL.map(lambda path: unsaved(path, extra), candidates)):
-        reasons[path] = dirty  # uncommitted work is never removed, flag or not
-        if ignored and not dirty:
+        if dirty:  # uncommitted work is never removed, flag or not
+            reasons[path] = (15, "Uncommitted changes", dirty)
+        elif ignored:
             if delete_ignored:
                 result.ignored_lost[path] = ignored
             else:
-                reasons[path] = "ignored files: " + ignored
+                reasons[path] = (16, "Holds ignored files that exist nowhere else", ignored)
 
     # A kept worktree keeps its branch; the default branch is kept as if checked out.
     blocked = {repo.default.split("/", 1)[-1], main.branch}
     for wt in others:
         b = branches[wt.branch] if wt.branch else detached[wt.path]
-        if reason := reasons[wt.path]:
-            b.reason = reason
+        if reason := reasons.get(wt.path):
+            b.rank, b.group, b.detail = reason
             result.keep.append((wt, b))
             blocked.add(wt.branch)
         else:
@@ -421,77 +673,176 @@ def plain(text: str) -> Cell:
     return text, text
 
 
-TITLE_WIDTH = 40
-
-
-def date_cell(date: datetime) -> Cell:
+def date_cell(date: datetime | None) -> Cell:
+    if date is None:
+        return plain("")
     # The day stops mattering once it is a past year's.
     return plain(f"{date:%b} {date.day}" if date.year == datetime.now().year else f"{date:%b %Y}")
 
 
-def pr_cells(pr: dict | None) -> list[Cell]:
-    """The PR number, linked, its state, title and size; leading the row since branch names run long."""
+def pr_cell(pr: dict | None, parent: bool = False) -> Cell:
+    """`#123`, with its state unless open; `↳ #123` for the open PR a test branch was cut from."""
     if not pr:
-        return [plain(""), plain(""), plain(""), plain("")]
+        return plain("")
+    lead = "↳ " if parent else ""
+    text = f"#{pr['number']}"
+    state = "" if parent or pr.get("state", "OPEN") == "OPEN" else f" {pr['state'].lower()}"
     if not _TTY:
-        # OSC-8 only renders on a terminal; piped output gets the URL itself.
-        link = plain(pr["url"])
-    else:
-        text = f"#{pr['number']}"
-        # ST-terminated (ESC \): ghostty ignores the BEL-terminated OSC-8 form.
-        # Blue marks it as clickable, since terminals draw OSC-8 text like any other.
-        link = (text, f"\033]8;;{pr['url']}\033\\{BLUE}{text}{RESET}\033]8;;\033\\")
-    title = pr["title"]
-    if len(title) > TITLE_WIDTH:
-        title = title[: TITLE_WIDTH - 1].rstrip() + "…"
-    files = f"{pr['changedFiles']} file{'' if pr['changedFiles'] == 1 else 's'}"
-    added, deleted = f"+{pr['additions']}", f"-{pr['deletions']}"
-    size = (f"{files} {added} {deleted}", f"{files} {GREEN}{added}{RESET} {RED}{deleted}{RESET}")
-    return [link, plain(pr["state"].lower()), plain(title), size]
+        return plain(lead + text + state)
+    # OSC-8 only renders on a terminal. ST-terminated (ESC \): ghostty ignores the BEL-terminated form.
+    # Blue marks it as clickable, since terminals draw OSC-8 text like any other.
+    return lead + text + state, f"{lead}\033]8;;{pr['url']}\033\\{BLUE}{text}{RESET}\033]8;;\033\\{state}"
 
 
-def section(title: str, rows: list[list[Cell]], count: int | None = None, collapsed: bool = False) -> None:
-    """Rows as aligned columns, the last (the reason) dimmed; a column empty in every row is dropped."""
-    if not rows:
-        return
-    n = len(rows) if count is None else count
-    print(f"{BOLD}{title} ({n}){RESET}" + (f"  {DIM}-v lists them{RESET}" if collapsed else ""))
-    if collapsed:
-        return
-    widths = [max(len(row[i][0]) for row in rows) for i in range(len(rows[0]))]
-    for row in rows:
-        cols = [shown + " " * (w - len(text)) for (text, shown), w in zip(row, widths) if w]
-        if widths[-1]:
-            cols[-1] = f"{DIM}{row[-1][1]}{RESET}"
-        print("  " + "  ".join(cols).rstrip())
+@dataclass
+class Row:
+    date: datetime | None
+    pr: Cell
+    worktree: str
+    branch: str
+    notes: list[str]  # the row's note, as one line in the last column
+    more: list[str] = field(default_factory=list)  # further notes, written out only under `-v`
+
+
+def fit(text: str, width: int) -> str:
+    return text if len(text) <= width else text[: width - 1] + "…"
+
+
+def rule(prev: str, nxt: str, widths: list[int]) -> str:
+    """A horizontal line between rows of kind "cols" (one cell per column) or "span" (one cell across).
+
+    The table has no outer border, so a rule is bare: it crosses the column dividers and runs edge to edge."""
+    cross = {(True, True): "┼", (True, False): "┴", (False, True): "┬", (False, False): "─"}[
+        (prev == "cols", nxt == "cols")]
+    inner = "─" * (sum(widths) + 3 * (len(widths) - 1) + 2) if cross == "─" else cross.join("─" * (w + 2) for w in widths)
+    return f"{DIM}{inner}{RESET}"
 
 
 def show(p: Plan, verbose: bool) -> None:
-    def tree_rows(trees: list[tuple[Worktree, Branch]]) -> list[list[Cell]]:
-        rows = []
-        for wt, b in trees:
-            reason = b.reason
-            if lost := p.ignored_lost.get(wt.path):
-                reason += f"; also deletes ignored files: {lost}"
-            rows.append([date_cell(b.date), *pr_cells(b.pr), plain(wt.path.name), plain(wt.branch or "detached"),
-                         plain(reason)])
-            if c := p.companions.get(wt.path):
-                rows.append([date_cell(c.date), *pr_cells(c.pr), plain(""), plain(c.name), plain(c.reason)])
-        return rows
+    REMOVE, KEEP = 0, 1
+    groups: dict[tuple[int, int, str], list[tuple[datetime | None, list[Row]]]] = {}
 
-    paired = {c.name for c in p.companions.values()}
+    def row(date: datetime | None, pr: Cell, worktree: str, branch: str, notes: list[str],
+            more: list[str] | None = None) -> Row:
+        return Row(date, pr, worktree, branch, [n for n in notes if n], [n for n in more or [] if n])
 
-    def branch_rows(finished: bool) -> list[list[Cell]]:
-        return [[date_cell(b.date), *pr_cells(b.pr), plain(b.name), plain(b.reason)]
-                for b in p.branches if b.finished == finished and b.name not in paired]
+    def add(action: int, b: Branch, worktree: str, branch: str, extra: str = "", companion: Branch | None = None) -> None:
+        notes = [b.detail, extra]
+        if verbose and b.pr:
+            pr = b.pr
+            notes.insert(0, f"{pr['title']}  +{pr['additions']} -{pr['deletions']} in {plural(pr['changedFiles'], 'file')}"
+                            + ("" if _TTY else f"  {pr['url']}"))
+        more = []
+        if origin := agent_origin(worktree) or agent_origin(branch):
+            notes.append(f'session "{origin.title}"')
+            more = [f"task: {origin.task}", f"claude --resume {origin.session}"]
+        rows = [row(b.date, pr_cell(b.parent_pr or b.pr, bool(b.parent_pr)), worktree, branch, notes, more)]
+        if companion:
+            rows.append(row(companion.date, pr_cell(companion.pr), "", companion.name, [companion.detail]))
+        groups.setdefault((action, b.rank, b.group), []).append((b.date, rows))
 
-    section("Worktrees to remove", tree_rows(p.remove), count=len(p.remove))
-    section("Stale worktree registrations to prune", [[plain(line)] for line in p.stale])
-    section("Branches to delete", branch_rows(True))
-    # Kept worktrees are always listed: each one is a directory still on disk, and
-    # the reason may name ignored files that only exist there.
-    section("Worktrees kept", tree_rows(p.keep))
-    section("Branches kept", branch_rows(False), collapsed=not verbose)
+    for wt, b in p.remove:
+        lost = p.ignored_lost.get(wt.path)
+        c = p.companions.get(wt.path)
+        add(REMOVE, b, wt.path.name, wt.branch or "(detached)", f"also deletes ignored files: {lost}" if lost else "", c)
+    for wt, b in p.keep:
+        add(KEEP, b, wt.path.name, wt.branch or "(detached)")
+    # A removed worktree's branch is listed on the worktree's row, and its leftover one right under.
+    listed = {wt.branch for wt, _ in p.remove} | {c.name for c in p.companions.values()}
+    hidden = 0
+    for b in p.branches:
+        if b.name in listed:
+            continue
+        if b.finished:
+            add(REMOVE, b, "", b.name)
+        elif verbose or b.parent_pr:  # a test branch is the one kept branch worth flagging unasked
+            add(KEEP, b, "", b.name)
+        else:
+            hidden += 1
+    for line in p.stale:
+        # `Removing worktrees/<name>: <why>`
+        name, _, why = line.removeprefix("Removing worktrees/").partition(": ")
+        groups.setdefault((REMOVE, 20, "Stale worktree registration"), []).append(
+            (None, [row(None, plain(""), name, "", [why])]))
+
+    sections = []
+    for (action, _, group), entries in sorted(groups.items()):
+        entries.sort(key=lambda e: e[0] or datetime.min, reverse=True)
+        head = f"{GREEN}Remove{RESET}" if action == REMOVE else f"{DIM}Keep{RESET}"
+        sections.append(((f"{'Remove' if action == REMOVE else 'Keep'}  {group} ({len(entries)})",
+                          f"{head}  {BOLD}{group}{RESET} {DIM}({len(entries)}){RESET}"),
+                         [r for _, rows in entries for r in rows]))
+
+    if sections:
+        rows = [r for _, rs in sections for r in rs]
+        header = ["Date", "PR", "Worktree", "Branch"]
+        widths = [max(len(header[0]), *(len(date_cell(r.date)[0]) for r in rows)),
+                  max(len(header[1]), *(len(r.pr[0]) for r in rows)),
+                  min(max(len(header[2]), *(len(r.worktree) for r in rows)), 24)]
+        longest = max(len(header[3]), *(len(r.branch) for r in rows))
+        notes_of = lambda r: " · ".join(r.notes)
+        longest_note = 0 if verbose else min(max(len(notes_of(r)) for r in rows), 70)
+        width = shutil.get_terminal_size((100, 24)).columns
+        inline = False
+        if longest_note:
+            # Worktree, branch and note share what the terminal has left after the date and PR columns and
+            # the rules. When they do not all fit, the note gives up room first, then the names, never
+            # below a floor where a name is unreadable.
+            sizes = [widths[2], min(longest, 44), longest_note]
+            over = widths[0] + widths[1] + sum(sizes) + 3 * 4 + 2 - width
+            for i, floor in ((2, 16), (1, 24), (0, 12), (2, 12), (1, 16)):
+                cut = max(0, min(over, sizes[i] - floor))
+                sizes[i] -= cut
+                over -= cut
+            if over <= 0:
+                # Whatever is left over goes back to the branch name.
+                sizes[1] = min(longest, sizes[1] - over)
+                widths, inline = widths[:2] + sizes, True
+                header.append("Note")
+        if not inline:
+            widths.append(max(16, min(width - sum(widths) - 3 * 3 - 2, longest)))
+        # The table is as wide as the terminal. What the content does not need goes to the branch name
+        # first, then to the last column (the note, or the branch again when there is no note).
+        spare = width - (sum(widths) + 3 * (len(widths) - 1) + 2)
+        if spare > 0:
+            more = min(spare, longest - widths[3]) if inline else 0
+            widths[3] += max(more, 0)
+            widths[-1] += spare - max(more, 0)
+        # A group heading spans the table, so a narrow table grows to fit the longest one.
+        widths[-1] += max(0, max(len(title[0]) for title, _ in sections) - (sum(widths) + 3 * (len(widths) - 1)))
+
+        def cols(cells: list[Cell]) -> str:
+            parts = [shown + " " * (w - len(text)) for (text, shown), w in zip(cells, widths)]
+            return " " + f" {DIM}│{RESET} ".join(parts)
+
+        def span(cell: Cell) -> str:
+            pad = " " * (sum(widths) + 3 * (len(widths) - 1) - len(cell[0]))
+            return f" {cell[1]}{pad}"
+
+        def dim(text: str) -> Cell:
+            return text, f"{DIM}{text}{RESET}" if text else ""
+
+        print(cols([plain(h) if not _TTY else (h, f"{BOLD}{h}{RESET}") for h in header]))
+        prev = "cols"
+        for title, rs in sections:
+            print(rule(prev, "span", widths))
+            print(span(title))
+            print(rule("span", "cols", widths))
+            prev = "cols"
+            for r in rs:
+                first = [date_cell(r.date), r.pr, plain(fit(r.worktree, widths[2])), plain(fit(r.branch, widths[3]))]
+                if inline:
+                    print(cols(first + [dim(fit(notes_of(r), widths[4]))]))
+                    continue
+                print(cols(first))
+                if verbose:
+                    for line in (line for n in r.notes + r.more for line in
+                                 textwrap.wrap(n, widths[3], max_lines=4, placeholder=" …")):
+                        print(cols([plain(""), plain(""), plain(""), dim(line)]))
+        if longest_note and not inline:
+            print(f"{DIM}notes hidden, terminal too narrow for them; -v shows them{RESET}")
+    if hidden:
+        print(f"{DIM}{hidden} other {'branch' if hidden == 1 else 'branches'} kept (no worktree); -v lists them{RESET}")
 
 
 def apply(repo: Repo, p: Plan) -> int:
@@ -558,7 +909,7 @@ def main() -> None:
     ap.add_argument("--no-fetch", action="store_true", help="skip git fetch --prune")
     ap.add_argument("--delete-ignored", "--delete-gitignored", action="store_true",
                     help="remove finished worktrees even if they hold ignored files that exist nowhere else")
-    ap.add_argument("-v", "--verbose", action="store_true", help="list kept branches with reasons")
+    ap.add_argument("-v", "--verbose", action="store_true", help="write each note out in full under its row, with the PR's title, and list kept branches that have no worktree")
     if "_ARGCOMPLETE" in os.environ:
         # Tab completion re-runs the script with this set; `autocomplete` prints the
         # candidates and exits. Imported only here so a normal run never loads it.
@@ -569,12 +920,14 @@ def main() -> None:
 
     repo = find_repo()
     # Neither waits on the fetch, so both run behind it.
-    pr_lookup = start_pr_lookup(repo)
+    names = repo.out("for-each-ref", "--format=%(refname:short)", "refs/heads/").splitlines()
+    pr_lookup = start_pr_lookup(repo, names)
+    open_prs = start_open_prs(repo, names)
     holders = POOL.submit(cwd_holders)
     if not args.no_fetch:
         print(f"{DIM}fetching…{RESET}", flush=True)
         repo.git("fetch", "--prune", "--quiet", "origin", check=False)
-    p = plan(repo, pr_lookup, holders, args.delete_ignored)
+    p = plan(repo, pr_lookup, holders, args.delete_ignored, open_prs)
     show(p, args.verbose)
     n_branches = sum(b.finished for b in p.branches)
     if not (p.remove or p.stale or n_branches) or args.dry_run:
@@ -590,4 +943,11 @@ def main() -> None:
 
 if __name__ == "__main__":
     os.environ.setdefault("GIT_TERMINAL_PROMPT", "0")
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        # The terminal sent the interrupt to every git and gh child too. Python would otherwise wait
+        # for the pool's queued lookups before exiting, so drop them and leave without the join.
+        POOL.shutdown(wait=False, cancel_futures=True)
+        print(f"\n{DIM}interrupted{RESET}", file=sys.stderr, flush=True)
+        os._exit(130)
