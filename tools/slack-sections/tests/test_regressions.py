@@ -1,5 +1,6 @@
 """Cases the three-way merge once got wrong, each from a fresh pull."""
 
+from slack_sections.apply import cmd_apply
 from slack_sections.config import load_config
 from slack_sections.plan import make_plan
 from slack_sections.pull import cmd_pull
@@ -81,4 +82,42 @@ def test_pull_adopts_a_reorder_and_rename_made_in_slack(env):
     cmd_pull(env.cfg_path, None)
     text = env.cfg_path.read_text()
     assert text.index('name = "Misc"') < text.index('name = "Platform (renamed in Slack)"')
+    assert plan_for(env).changes == []
+
+
+def test_a_new_section_does_not_undo_a_reorder_made_in_slack(env):
+    synced(env)
+    edit(env, "manage_order = false", "manage_order = true")
+    edit(env, '[[section]]\nid = "Lmisc"', '[[section]]\nname = "New"\nemoji = ""\nchannels = []\n\n[[section]]\nid = "Lmisc"')
+    fake = env.fake
+    misc = fake.sec("Lmisc")
+    fake.sections.remove(misc)
+    fake.sections.insert(fake.sections.index(fake.sec("Lplat")), misc)  # Misc dragged above Platform
+
+    orders = [c.order for c in plan_for(env).changes if c.kind == "order"]
+    assert orders == [["Lmisc", "Lplat", "new:New"]]  # Slack's order kept; New placed after Platform, as in the file
+
+    env.answers[:] = ["y"]
+    cmd_pull(env.cfg_path, None)
+    text = env.cfg_path.read_text()
+    assert text.index('name = "Misc"') < text.index('name = "Platform"') < text.index('name = "New"')
+
+
+def test_a_slack_reorder_left_alone_by_apply_is_still_pulled_afterwards(env):
+    synced(env)
+    edit(env, "manage_order = false", "manage_order = true")
+    fake = env.fake
+    misc = fake.sec("Lmisc")
+    fake.sections.remove(misc)
+    fake.sections.insert(fake.sections.index(fake.sec("Lplat")), misc)  # Misc dragged above Platform
+    edit(env, 'name = "Platform"', 'name = "Platform: mine"')  # and an unrelated edit in the file
+
+    env.answers[:] = ["y"]
+    cmd_apply(load_config(env.cfg_path), dry_run=False)
+    assert fake.order() == ["Misc", "Platform: mine"]  # apply kept Slack's order
+
+    env.answers[:] = ["y"]
+    cmd_pull(env.cfg_path, None)
+    text = env.cfg_path.read_text()
+    assert text.index('name = "Misc"') < text.index('name = "Platform: mine"')
     assert plan_for(env).changes == []

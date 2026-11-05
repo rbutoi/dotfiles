@@ -50,18 +50,35 @@ def load_base(domain: str) -> Base | None:
     )
 
 
-def save_base(domain: str, live: Live, managed: set[str], muted_listed: set[str]) -> None:
+def save_base(domain: str, live: Live, managed: set[str], muted_listed: set[str],
+              held: list[tuple[str, str]] | None = None, previous: Base | None = None) -> None:
+    """Record `live` as the new snapshot, except for the `held` facts (Slack-side
+    changes apply left alone), which keep their value from `previous`. Recording those
+    as they are in Slack would make the file look like the side that moved, so the
+    next apply would undo them and pull would never write them to the file."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     data = {
         "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "sections": {s.id: [s.name, s.emoji] for s in live.standard},
         "order": [s.id for s in live.standard],
-        "assign": live.assignment,
+        "assign": dict(live.assignment),  # a copy: held entries are written into it below
         "muted": sorted(live.muted),
         "names": live.names,
         "managed": sorted(managed & {s.id for s in live.standard}),
         "muted_listed": sorted(muted_listed),
     }
+    if previous:
+        muted = set(data["muted"])
+        for kind, key in held or []:
+            if kind == "section" and key in previous.sections:
+                data["sections"][key] = list(previous.sections[key])
+            elif kind == "assign" and key in previous.assign:
+                data["assign"][key] = previous.assign[key]
+            elif kind == "order":
+                data["order"] = previous.order
+            elif kind == "mute":
+                (muted.add if key in previous.muted else muted.discard)(key)
+        data["muted"] = sorted(muted)
     path = base_path(domain)
     if path.exists():
         # Keep earlier snapshots, so the sidebar as it stood before a run can
@@ -82,3 +99,17 @@ def fact_status(desired: object, live: object, base: object, have_base: bool) ->
     if have_base and live != base:
         return "drift" if desired == base else "conflict"
     return "edit"
+
+
+def merge_order(file_order: list[str], slack_order: list[str]) -> list[str]:
+    """Slack's order for the sections it already has, with each section only the
+    file has (one apply has yet to create) placed right after the section it
+    follows in the file. This is how a reorder made in the app survives a run
+    that also adds a section, in both directions."""
+    merged = list(slack_order)
+    for i, key in enumerate(file_order):
+        if key in merged:
+            continue
+        before = next((k for k in reversed(file_order[:i]) if k in merged), None)
+        merged.insert(merged.index(before) + 1 if before else 0, key)
+    return merged

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import tomlkit
+import tomlkit.exceptions
 from tomlkit.items import AoT, Table
 
 from .util import die, normalize_domain, normalize_emoji
@@ -44,7 +45,12 @@ def str_list(value: object, where: str) -> list[str]:
 
 
 def load_config(path: Path) -> Config:
-    doc = tomlkit.parse(path.read_text())
+    try:
+        doc = tomlkit.parse(path.read_text())
+    except tomlkit.exceptions.ParseError as e:
+        die(f"{path}: {e}")
+    except tomlkit.exceptions.TOMLKitError as e:  # e.g. a key given twice in one table
+        die(f"{path}: {e}; check the table it names for a repeated key")
     data = doc.unwrap()
     known = {"workspace", "manage_order", "muted", "unmuted", "leave", "unsectioned", "section"}
     for key in set(data) - known:

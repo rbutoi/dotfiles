@@ -145,6 +145,6 @@ def cmd_apply(cfg: Config, dry_run: bool) -> None:
         print(f"\nAll {len(done)} applied change(s) show up in Slack.")
     keys = [created.get(k, k) for k in match_sections(cfg, live, base)]
     managed = set(filter(is_live_key, keys)) | (base.managed if base else set())
-    save_base(cfg.domain, live, managed, Resolver(live, base).ids(cfg.muted))
+    save_base(cfg.domain, live, managed, Resolver(live, base).ids(cfg.muted), plan.held, base)
     if created:
         print("New sections get an `id` in the file on the next pull.")

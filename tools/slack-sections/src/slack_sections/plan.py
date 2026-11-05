@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from .config import Config
 from .resolve import Resolver, is_live_key, match_sections
 from .slack import Live
-from .snapshot import Base, fact_status
+from .snapshot import Base, fact_status, merge_order
 from .util import UNSECTIONED
 
 
@@ -96,6 +96,9 @@ class Plan:
     changes: list[Change]
     drift: list[str]
     warnings: list[str]
+    # The Slack-side changes behind `drift`, as (kind, key): apply keeps the snapshot's
+    # old value for these when it saves, so a later pull still sees them as Slack's.
+    held: list[tuple[str, str]] = field(default_factory=list)
 
 
 def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
@@ -107,6 +110,7 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
     b_assign = base.assign if base else {}
     changes: list[Change] = []
     drift: list[str] = []
+    held: list[tuple[str, str]] = []
     live_by_id = live.by_id
 
     def section_label(key: str) -> str:
@@ -121,6 +125,8 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
     def place_label(cid: str, key: str) -> str:
         if key == UNSECTIONED and cid in live.external:
             return "External connections"
+        if key == UNSECTIONED and (cid.startswith("D") or cid in live.mpims):
+            return "Direct messages"
         return section_label(key)
 
     def shown(name: str, emoji: str) -> str:
@@ -138,6 +144,7 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
             status = fact_status((cs.name, cs.emoji), (s.name, s.emoji), b_sections.get(key), have_base)
             if status == "drift":
                 drift.append(f"section {cs.name!r}: renamed or re-emojied in Slack to {s.name!r} :{s.emoji}:")
+                held.append(("section", key))
             elif status != "same":
                 what = f"rename {s.name!r} to {cs.name!r}" if s.name != cs.name else f"re-emoji {cs.name!r}"
                 changes.append(Change("update", what, key=key, name=cs.name, emoji=cs.emoji,
@@ -153,13 +160,15 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
         status = fact_status(target, current, b_assign.get(cid), cid in b_assign)
         if status == "drift":
             drift.append(f"{resolver.label(cid)} was moved in Slack to {section_label(current)!r}")
+            held.append(("assign", cid))
         elif status != "same":
             moves.setdefault(target, []).append(cid)
     order_of = {k: i for i, k in enumerate(keys)} | {UNSECTIONED: len(keys)}
     for target in sorted(moves, key=lambda k: order_of.get(k, len(keys))):
         cids = sorted(moves[target], key=resolver.label)
         rows = [(resolver.label(c), place_label(c, live_assign.get(c, UNSECTIONED)), place_label(c, target)) for c in cids]
-        changes.append(Change("move", f"move {len(cids)} into {section_label(target)!r}", key=target, cids=cids,
+        what = f"take {len(cids)} out of their sections" if target == UNSECTIONED else f"move {len(cids)} into {section_label(target)!r}"
+        changes.append(Change("move", what, key=target, cids=cids,
                               rows=rows))
 
     # order
@@ -168,16 +177,17 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
         existing = [k for k in wanted if k in live_by_id]
         existing_set = set(existing)
         current = [s.id for s in live.standard if s.id in existing_set]
-        has_new = len(existing) != len(wanted)
-        if current != existing or has_new:
-            b_order = [k for k in (base.order if base else []) if k in existing_set]
-            if fact_status(existing, current, b_order, have_base) == "drift" and not has_new:
-                drift.append("sections were reordered in Slack; pull adopts the order")
-            else:
-                before = " > ".join(section_label(s.id) for s in live.standard)
-                after = " > ".join(section_label(k) for k in wanted)
-                changes.append(Change("order", "reorder sections", order=wanted,
-                                      rows=[("top to bottom", before, after)]))
+        b_order = [k for k in (base.order if base else []) if k in existing_set]
+        target = wanted
+        if current != existing and fact_status(existing, current, b_order, have_base) == "drift":
+            drift.append("sections were reordered in Slack; apply keeps that order, and pull writes it to the file")
+            target = merge_order(wanted, current)  # only the new sections need placing
+            held.append(("order", ""))
+        if target != current:
+            before = " > ".join(section_label(s.id) for s in live.standard)
+            after = " > ".join(section_label(k) for k in target)
+            changes.append(Change("order", "reorder sections", order=target,
+                                  rows=[("top to bottom", before, after)]))
 
     # mutes: one change per (section, direction)
     b_muted = base.muted if base else set()
@@ -188,6 +198,7 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
         status = fact_status(value, current, (cid in b_muted) if cid in b_names else None, have_base and cid in b_names)
         if status == "drift":
             drift.append(f"{resolver.label(cid)} was {'muted' if current else 'unmuted'} in Slack")
+            held.append(("mute", cid))
         elif status != "same":
             section = want.assign.get(cid, live_assign.get(cid, UNSECTIONED))
             groups.setdefault((section, value), []).append(cid)
@@ -210,7 +221,7 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
             changes.append(Change("delete", f"delete section {s.name!r}", key=s.id, name=s.name,
                                   rows=[(f"section {s.name!r}", f"holds: {inside}", "DELETED (its channels go to Channels)")]))
 
-    return Plan(changes, drift, want.warnings)
+    return Plan(changes, drift, want.warnings, held)
 
 
 def print_plan(plan: Plan, have_base: bool) -> None:

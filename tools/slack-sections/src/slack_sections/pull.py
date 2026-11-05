@@ -13,7 +13,7 @@ from .config import load_config
 from .plan import wanted_mute
 from .resolve import Resolver, match_sections
 from .slack import Live, connect, fetch_live
-from .snapshot import fact_status, load_base, save_base
+from .snapshot import fact_status, load_base, merge_order, save_base
 from .util import UNSECTIONED, ask, atomic_write, die, normalize_domain, normalize_emoji
 
 
@@ -216,7 +216,8 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
     file_order_set = set(file_order)
     b_order = [k for k in (base.order if base else []) if k in file_order_set]
     if file_order != slack_order and (not have_base or file_order == b_order):
-        model.sort(key=lambda m: live_index.get(m.key, len(live_index)))
+        merged = merge_order([m.key for m in model], slack_order)
+        model.sort(key=lambda m: merged.index(m.key))
         notes.append("sections reordered to match Slack")
 
     # write back into the tomlkit document
