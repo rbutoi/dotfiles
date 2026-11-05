@@ -13,10 +13,14 @@ Slack converging on each other.
     slack_sections.py login myteam          # store a session token + cookie in the Keychain
     slack_sections.py pull                  # Slack -> TOML (shows the file diff, asks before writing)
     slack_sections.py plan                  # TOML -> Slack, printed only
-    slack_sections.py apply                 # TOML -> Slack, asking before every change
+    slack_sections.py apply                 # TOML -> Slack, after one yes to the whole plan
 
-Nothing changes in Slack without a yes at the prompt for that specific change,
-and `apply` refuses to run without a terminal to ask on.
+`apply` prints every change as a before -> after table, grouped by what kind of
+change it is (sections, moves, mutes, leaves, deletes) with a count for each,
+and changes nothing in Slack without a single yes to all of it. One question
+over a table you can read, rather than a question per change: a run of prompts
+trains you to answer `y` without reading, which is how a whole sidebar gets
+muted by accident. `apply` refuses to run without a terminal to ask on.
 
 The APIs
 --------
@@ -46,6 +50,11 @@ Quirks that shape the code, as observed by other clients of these endpoints
     reports what has not shown up yet rather than trusting the write.
   - `list` paginates by cursor and has been seen returning the same sections with a
     fresh cursor forever; pages stop when one brings nothing new.
+  - `bulkUpdate` refuses to insert into a built-in section (Channels, Direct
+    messages, External connections, ...) with cannot_modify_special_sections,
+    though a `remove` sent in the same call still takes effect.
+    Those sections hold whatever no custom section claims, so moving a channel
+    back to one is only a `remove` from the custom section holding it.
   - Section ordering via `next_channel_section_id` (a section sits directly above
     the one it names) is how the web client drags sections; nobody documents it,
     so `manage_order` is off unless the config turns it on, and the post-apply
@@ -115,11 +124,19 @@ What the file manages, and what it leaves alone:
   - `leave` leaves channels you are in. Leaving is the one change you cannot undo
     from here (a private channel needs a re-invite), so it is offered one channel
     at a time, and a channel listed there is never moved or muted on the way out.
+  - A channel shared with another organization (Slack Connect) always sits in
+    Slack's External connections section, so its owner can tell at a glance
+    that people outside the company read it. The file cannot place one in a
+    section, and one found in a section the file manages is moved back. Its
+    mute is managed like any other channel's.
 
 Eventual consistency
 --------------------
 Both directions run against a snapshot of Slack as it stood at the last
 successful pull or apply, kept in ${XDG_STATE_HOME:-~/.local/state}/slack-sections/<domain>.json.
+Each sync moves the previous one to history/<domain>/<when it was taken>.json
+beside it (the last 100 are kept), so what the sidebar looked like before a run,
+mutes included, stays on record after the run.
 That snapshot is what turns "the file and Slack disagree" into "who moved":
 
                          file == snapshot          file != snapshot
@@ -185,6 +202,8 @@ UNSECTIONED = "@unsectioned"
 ID_RE = re.compile(r"[CDG][A-Z0-9]{8,}")
 # How long `apply` waits for Slack's reads to catch up with its writes.
 VERIFY_DELAYS = (0, 2, 5, 10)
+# Earlier snapshots kept in STATE_DIR/history/<domain>/, one per sync.
+HISTORY_KEEP = 100
 
 
 def die(msg: str) -> NoReturn:
@@ -282,6 +301,7 @@ class Live:
     names: dict[str, str]  # conversations you are in (channels, group DMs): id -> name
     mpims: set[str]
     muted: set[str]
+    external: set[str]  # shared with another organization (Slack Connect)
 
     # A Live is never changed after fetch_live, so these are computed once.
     @cached_property
@@ -306,9 +326,6 @@ class Live:
             assign.setdefault(cid, UNSECTIONED)
         return assign
 
-    def default_section_for(self, cid: str) -> str | None:
-        kind = "direct_messages" if cid.startswith("D") or cid in self.mpims else "channels"
-        return next((s.id for s in self.sections if s.type == kind), None)
 
 
 def sidebar_order(sections: list[Section]) -> list[Section]:
@@ -356,6 +373,7 @@ def fetch_live(slack: Slack) -> Live:
     sections = fetch_sections(slack)
     names: dict[str, str] = {}
     mpims: set[str] = set()
+    external: set[str] = set()
     cursor = ""
     while True:
         params = {"types": "public_channel,private_channel,mpim", "exclude_archived": "true", "limit": "1000"}
@@ -366,6 +384,8 @@ def fetch_live(slack: Slack) -> Live:
             names[c["id"]] = c.get("name") or c["id"]
             if c.get("is_mpim"):
                 mpims.add(c["id"])
+            if c.get("is_ext_shared") or c.get("is_pending_ext_shared"):
+                external.add(c["id"])
         cursor = (page.get("response_metadata") or {}).get("next_cursor") or ""
         if not cursor:
             break
@@ -374,7 +394,7 @@ def fetch_live(slack: Slack) -> Live:
     if isinstance(prefs, str):
         prefs = json.loads(prefs)
     muted = {cid for cid, p in (prefs.get("channels") or {}).items() if isinstance(p, dict) and p.get("muted")}
-    return Live(sections=sections, names=names, mpims=mpims, muted=muted & set(names))
+    return Live(sections=sections, names=names, mpims=mpims, muted=muted & set(names), external=external)
 
 
 # --- snapshot ------------------------------------------------------------------
@@ -425,7 +445,17 @@ def save_base(domain: str, live: Live, managed: set[str], muted_listed: set[str]
         "managed": sorted(managed & {s.id for s in live.standard}),
         "muted_listed": sorted(muted_listed),
     }
-    atomic_write(base_path(domain), json.dumps(data, indent=1, sort_keys=True) + "\n")
+    path = base_path(domain)
+    if path.exists():
+        # Keep earlier snapshots, so the sidebar as it stood before a run can
+        # still be looked up after the run has overwritten the current one.
+        history = STATE_DIR / "history" / domain
+        history.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%dT%H%M%S", time.localtime(path.stat().st_mtime))
+        os.replace(path, history / f"{stamp}.json")
+        for old in sorted(history.glob("*.json"))[:-HISTORY_KEEP]:
+            old.unlink()
+    atomic_write(path, json.dumps(data, indent=1, sort_keys=True) + "\n")
 
 
 def atomic_write(path: Path, text: str) -> None:
@@ -670,6 +700,10 @@ def desired_state(cfg: Config, live: Live, base: Base | None, resolver: Resolver
     assign: dict[str, str] = {}
     for key, cs in zip(keys, cfg.sections):
         for cid in resolve_all(cs.refs, f"section {cs.name!r}"):
+            if cid in live.external:
+                warnings.append(f"section {cs.name!r}: {resolver.label(cid)} is shared with another organization, "
+                                "so it stays in External connections; pull drops it from the file")
+                continue
             assign[cid] = key
     for cid in resolve_all(cfg.unsectioned or [], "unsectioned"):
         assign[cid] = UNSECTIONED
@@ -702,6 +736,7 @@ class Change:
     cids: list[str] = field(default_factory=list)
     value: bool = False
     order: list[str] = field(default_factory=list)
+    rows: list[tuple[str, str, str]] = field(default_factory=list)  # (what, before, after), for the table
 
 
 @dataclass
@@ -731,23 +766,30 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
         s = live_by_id.get(key)
         return s.name if s else key
 
+    def place_label(cid: str, key: str) -> str:
+        if key == UNSECTIONED and cid in live.external:
+            return "External connections"
+        return section_label(key)
+
+    def shown(name: str, emoji: str) -> str:
+        return f"{name!r}" + (f" :{emoji}:" if emoji else "")
+
     # sections: create and update
     for i, (key, cs) in enumerate(zip(keys, cfg.sections)):
         if key.startswith("gone:"):
             drift.append(f"section {cs.name!r} was deleted in Slack since the last sync; pull drops it")
         elif key.startswith("new:"):
-            changes.append(Change("create", f"create section {cs.name!r}" + (f" :{cs.emoji}:" if cs.emoji else ""),
-                                  key=key, name=cs.name, emoji=cs.emoji))
+            changes.append(Change("create", f"create section {cs.name!r}", key=key, name=cs.name, emoji=cs.emoji,
+                                  rows=[("section", "(none)", shown(cs.name, cs.emoji))]))
         else:
             s = live_by_id[key]
             status = fact_status((cs.name, cs.emoji), (s.name, s.emoji), b_sections.get(key), have_base)
             if status == "drift":
                 drift.append(f"section {cs.name!r}: renamed or re-emojied in Slack to {s.name!r} :{s.emoji}:")
             elif status != "same":
-                what = f"rename {s.name!r} to {cs.name!r}" if s.name != cs.name else f"section {cs.name!r}"
-                if s.emoji != cs.emoji:
-                    what += f": emoji :{s.emoji or ' '}: -> :{cs.emoji or ' '}:"
-                changes.append(Change("update", what, key=key, name=cs.name, emoji=cs.emoji))
+                what = f"rename {s.name!r} to {cs.name!r}" if s.name != cs.name else f"re-emoji {cs.name!r}"
+                changes.append(Change("update", what, key=key, name=cs.name, emoji=cs.emoji,
+                                      rows=[("section", shown(s.name, s.emoji), shown(cs.name, cs.emoji))]))
 
     # channels: one move per target section, which is one bulkUpdate call
     live_assign = live.assignment
@@ -764,9 +806,9 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
     order_of = {k: i for i, k in enumerate(keys)} | {UNSECTIONED: len(keys)}
     for target in sorted(moves, key=lambda k: order_of.get(k, len(keys))):
         cids = sorted(moves[target], key=resolver.label)
-        lines = ", ".join(f"{resolver.label(c)} (from {section_label(live_assign.get(c, UNSECTIONED))})" for c in cids)
-        changes.append(Change("move", f"move {len(cids)} into {section_label(target)!r}: {lines}",
-                              key=target, cids=cids))
+        rows = [(resolver.label(c), place_label(c, live_assign.get(c, UNSECTIONED)), place_label(c, target)) for c in cids]
+        changes.append(Change("move", f"move {len(cids)} into {section_label(target)!r}", key=target, cids=cids,
+                              rows=rows))
 
     # order
     if cfg.manage_order:
@@ -780,8 +822,10 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
             if fact_status(existing, current, b_order, have_base) == "drift" and not has_new:
                 drift.append("sections were reordered in Slack; pull adopts the order")
             else:
-                changes.append(Change("order", "reorder sections: " + " > ".join(section_label(k) for k in wanted),
-                                      order=wanted))
+                before = " > ".join(section_label(s.id) for s in live.standard)
+                after = " > ".join(section_label(k) for k in wanted)
+                changes.append(Change("order", "reorder sections", order=wanted,
+                                      rows=[("top to bottom", before, after)]))
 
     # mutes: one change per (section, direction)
     b_muted = base.muted if base else set()
@@ -798,19 +842,21 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
     for (section, value), cids in sorted(groups.items(), key=lambda kv: (order_of.get(kv[0][0], 0), not kv[0][1])):
         cids = sorted(cids, key=resolver.label)
         verb = "mute" if value else "unmute"
-        changes.append(Change("mute", f"{verb} {len(cids)} in {section_label(section)!r}: "
-                              + ", ".join(resolver.label(c) for c in cids), cids=cids, value=value))
+        was, now = ("unmuted", "MUTED") if value else ("muted", "unmuted")
+        changes.append(Change("mute", f"{verb} {len(cids)} in {section_label(section)!r}", cids=cids, value=value,
+                              rows=[(resolver.label(c), was, now) for c in cids]))
 
     # leave: one channel per change
     for cid in want.leave:
-        changes.append(Change("leave", f"leave {resolver.label(cid)}", cids=[cid]))
+        changes.append(Change("leave", f"leave {resolver.label(cid)}", cids=[cid],
+                              rows=[(resolver.label(cid), "member", "LEFT (a private channel needs a re-invite)")]))
 
     # delete: custom sections the file listed at the last sync and no longer does
     for s in live.standard:
         if base and s.id in base.managed and s.id not in keys:
             inside = ", ".join(resolver.label(c) for c in s.channel_ids) or "empty"
-            changes.append(Change("delete", f"delete section {s.name!r} (its channels go back to Channels: {inside})",
-                                  key=s.id, name=s.name))
+            changes.append(Change("delete", f"delete section {s.name!r}", key=s.id, name=s.name,
+                                  rows=[(f"section {s.name!r}", f"holds: {inside}", "DELETED (its channels go to Channels)")]))
 
     return Plan(changes, drift, want.warnings)
 
@@ -827,9 +873,33 @@ def print_plan(plan: Plan, have_base: bool) -> None:
         return
     if not have_base:
         print("\n(No sync snapshot yet, so every difference is treated as a change to push.)")
-    print(f"\n{len(plan.changes)} change(s):")
-    for n, c in enumerate(plan.changes, 1):
-        print(f"  {n:>2}. {c.summary}")
+    totals = []
+    for kind, title in KIND_TITLES.items():
+        rows = [r for c in plan.changes if c.kind == kind for r in c.rows]
+        if not rows:
+            continue
+        totals.append(f"{title.lower()} {len(rows)}")
+        print(f"\n{title} ({len(rows)})")
+        what_w = min(max(len(r[0]) for r in rows), 48)
+        before_w = min(max(len(r[1]) for r in rows), 40)
+        for what, before, after in rows:
+            if len(before) > 40:  # an order or a long section list: one line each
+                print(f"  {what}\n    before: {before}\n    after:  {after}")
+            else:
+                print(f"  {what:<{what_w}}  {before:<{before_w}}  ->  {after}")
+    print("\nIn all: " + ", ".join(totals))
+
+
+# The table's groups, in the order apply runs them.
+KIND_TITLES = {
+    "create": "Sections created",
+    "update": "Sections renamed or re-emojied",
+    "move": "Channels moved",
+    "order": "Section order",
+    "mute": "Mutes changed",
+    "leave": "Channels left",
+    "delete": "Sections deleted",
+}
 
 
 # --- apply ---------------------------------------------------------------------
@@ -867,10 +937,10 @@ def execute(change: Change, slack: Slack, live: Live, created: dict[str, str]) -
         inserts: dict[str, list[str]] = {}
         removes: dict[str, list[str]] = {}
         for cid in change.cids:
-            target = live.default_section_for(cid) if change.key == UNSECTIONED else sid_of(change.key)
-            if change.key != UNSECTIONED and not target:
-                raise SlackError("users.channelSections.channels.bulkUpdate", "its section was not created")
-            if target:
+            if change.key != UNSECTIONED:  # out of every custom section is the whole move otherwise
+                target = sid_of(change.key)
+                if not target:
+                    raise SlackError("users.channelSections.channels.bulkUpdate", "its section was not created")
                 inserts.setdefault(target, []).append(cid)
             source = current.get(cid, UNSECTIONED)
             if source != UNSECTIONED:
@@ -939,22 +1009,19 @@ def cmd_apply(cfg: Config, dry_run: bool) -> None:
     if not sys.stdin.isatty():
         die("apply asks before every change and needs a terminal; use plan to preview")
 
+    if ask("\nMake all of the changes above in Slack? [y/N] ") != "y":
+        print("Nothing was changed.")
+        return
+
     created: dict[str, str] = {}
     done: list[Change] = []
-    print()
-    for n, change in enumerate(plan.changes, 1):
-        answer = ask(f"[{n}/{len(plan.changes)}] {change.summary}\n    apply? [y/N/q] ")
-        if answer == "q":
-            print("    stopped; nothing further was changed")
-            break
-        if answer != "y":
-            print("    skipped (the next apply offers it again)")
-            continue
+    for change in plan.changes:
         try:
             execute(change, slack, live, created)
         except SlackError as e:
-            print(f"    failed: {e}")
+            print(f"  failed: {change.summary}: {e}")
             continue
+        print(f"  done: {change.summary}")
         done.append(change)
 
     if not done:
@@ -1010,14 +1077,14 @@ def render_fresh(domain: str, live: Live) -> str:
     doc.add("unmuted", multiline([]))
     doc.add("leave", multiline([]))
     doc.add("unsectioned", multiline(sorted(live.names[c] for c, s in live.assignment.items()
-                                            if s == UNSECTIONED and c not in live.mpims)))
+                                            if s == UNSECTIONED and c not in live.mpims | live.external)))
     aot = tomlkit.aot()
     for s in live.standard:
         table = tomlkit.table()
         table.add("id", s.id)
         table.add("name", s.name)
         table.add("emoji", s.emoji)
-        table.add("channels", multiline(sorted(ref_for(c, resolver) for c in s.channel_ids)))
+        table.add("channels", multiline(sorted(ref_for(c, resolver) for c in s.channel_ids if c not in live.external)))
         aot.append(table)
     doc.add("section", aot)
     return tomlkit.dumps(doc)
@@ -1113,10 +1180,15 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
         if unsectioned is not None:
             unsectioned = resolver.without(unsectioned, cid)
 
+    for cid in live.external:
+        if where_listed(cid) is not None:
+            remove_everywhere(cid)
+            notes.append(f"{resolver.label(cid)} is shared with another organization; dropped (it stays in External connections)")
+
     managed_keys = {m.key for m in model}
     leaving = resolver.ids(leave)
     for cid, current in live.assignment.items():
-        if cid in leaving:
+        if cid in leaving or cid in live.external:
             continue
         listed_at = where_listed(cid)
         if listed_at is None and current in adopted:

@@ -48,7 +48,7 @@ git_maintenance_tick.py --dry-run
 git_maintenance_tick.py --force --repo ~/dev/x
 
 slack_sections.py login <workspace>    # Slack sidebar sections and mutes as TOML; configs in ~/.config/slack-sections (private-dots)
-slack_sections.py plan|apply|pull      # apply asks before every change in Slack; pull asks before rewriting the file
+slack_sections.py plan|apply|pull      # apply shows a before -> after table and asks once; pull asks before rewriting the file
 ```
 
 `dot` is `~/dev/dotfiler/bin/dot`; the tests for it are `uv run --with pytest pytest`
@@ -63,6 +63,7 @@ Everything else is checked by hand with the tools mise already installs:
 | fish | `fish -n file.fish`, format with `fish_indent -w` |
 | bash/sh | `shellcheck path` |
 | Python (`.local/bin/*`) | `ty check path` — they're PEP 723 `uv run --script` files, run them directly |
+| Python (`tools/*`) | `uv run ty check .` in the project directory |
 | Python (`.claude/hooks/worktree-hook/`) | standard library only and 3.9-compatible — a hook runs with whichever `python3` is first on PATH, which can be the system one; test with `bats tests/` |
 | Emacs Lisp | no batch harness; reload in a running Emacs |
 
@@ -81,6 +82,11 @@ Everything else is checked by hand with the tools mise already installs:
   `$PATH`, so it moves with the config it serves: `.config/tmux/scripts/` holds what
   `tmux.conf` binds (e.g. `claude-resume`, `prefix r`). Reference it by its full
   `~/.config/...` path.
+- `tools/` holds the uv projects behind the larger `.local/bin` commands (today `git-prune-branches`,
+  split into modules because it outgrew one file). It is in `.dotignore`, so nothing there reaches
+  `$HOME`. The command in `.local/bin` is a launcher that resolves its own symlink back into this repo and
+  runs `uv run --project tools/<name>`; it stays a `.py` file with the `PYTHON_ARGCOMPLETE_OK` marker so
+  fish completion still finds it. Check a project with `uv run ty check .` from its directory.
 - `benchmarks/` holds one-off measurement studies (script, results JSON, write-up), not
   everyday tooling, so nothing there goes on `$PATH`; scripts are run by path. It is in
   `.dotignore` so `dot` never links it into `$HOME`.
