@@ -67,8 +67,11 @@ workspace, then in devtools:
              Object.values(JSON.parse(localStorage.localConfig_v2).teams)
                    .map(t => [t.domain, t.token])
              and take the xoxc- token for the workspace's domain
-    cookie:  Application -> Cookies -> https://app.slack.com -> `d` (starts xoxd-),
-             copied exactly as shown, %-escapes included
+    cookie:  Application -> Cookies -> https://app.slack.com -> `d` (starts xoxd-).
+             Devtools shows it %-escaped, and it must go out that way: its
+             base64 `+`, `/` and `=` would otherwise be misread by Slack.
+             Either form works here, because connect() re-escapes it, which
+             also covers devtools' "show URL-decoded" checkbox being on.
 
 A session token expires when Slack signs the browser session out; `invalid_auth`
 means run `login` again.
@@ -145,6 +148,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import getpass
 import json
 import os
 import re
@@ -251,7 +255,8 @@ def connect(domain: str) -> Slack:
     cookie = os.environ.get("SLACK_SECTIONS_COOKIE") or keychain_get(f"{domain}:cookie")
     if not token or not cookie:
         die(f"no credentials for {domain}; run: slack_sections.py login {domain}")
-    return Slack(domain, token, cookie)
+    cookie = urllib.parse.quote(urllib.parse.unquote(cookie.strip()), safe="")
+    return Slack(domain, token.strip(), cookie)
 
 
 @dataclass
@@ -703,8 +708,9 @@ def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
     def section_label(key: str) -> str:
         if key == UNSECTIONED:
             return "Channels (no section)"
-        if not is_live_key(key):
-            return next(cs.name for k, cs in zip(keys, cfg.sections) if k == key)
+        # The file's name, so a section being renamed reads the same in every line.
+        if name := next((cs.name for k, cs in zip(keys, cfg.sections) if k == key), None):
+            return name
         s = live_by_id.get(key)
         return s.name if s else key
 
@@ -1225,12 +1231,30 @@ def cmd_pull(path: Path, workspace: str | None) -> None:
 # --- login ---------------------------------------------------------------------
 
 
+def keychain_set(account: str, secret: str) -> None:
+    # `security add-generic-password -w` with no value prompts for it, but that
+    # prompt silently keeps only the first 128 characters, and a d cookie is
+    # longer. Passing the value as an argument would put it in `ps`, so the
+    # command goes to `security -i` on stdin instead.
+    if not re.fullmatch(r"[A-Za-z0-9%._-]+", secret):
+        die(f"{account}: unexpected characters; paste the value exactly as devtools shows it")
+    command = f'add-generic-password -U -s {KEYCHAIN_SERVICE} -a "{account}" -w "{secret}"\n'
+    subprocess.run(["security", "-i"], input=command, text=True, check=True, stdout=subprocess.DEVNULL)
+    if keychain_get(account) != secret:
+        die(f"{account}: the Keychain does not hold what was entered")
+
+
 def cmd_login(domain: str) -> None:
     print(__doc__.split("To find them,")[1].split("A session token expires")[0].rstrip())
-    for account, what in ((f"{domain}:token", "xoxc- token"), (f"{domain}:cookie", "d cookie (xoxd-...)")):
-        print(f"\n{what} for {domain} (security prompts twice; input is hidden):")
-        subprocess.run(["security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
-                       check=True)
+    for account, what, prefix in ((f"{domain}:token", "xoxc- token", "xoxc-"),
+                                  (f"{domain}:cookie", "d cookie (xoxd-...)", "xoxd-")):
+        secret = getpass.getpass(f"\n{what} for {domain} (input is hidden): ").strip()
+        if account.endswith(":cookie"):
+            secret = urllib.parse.quote(urllib.parse.unquote(secret), safe="")
+        if not secret.startswith(prefix):
+            die(f"that does not start with {prefix}")
+        keychain_set(account, secret)
+        print(f"stored ({len(secret)} characters)")
     who = connect(domain).call("auth.test")
     print(f"\nsigned in as {who.get('user')} on {who.get('team')} ({who.get('url')})")
 
