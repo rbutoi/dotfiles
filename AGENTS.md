@@ -82,11 +82,12 @@ Everything else is checked by hand with the tools mise already installs:
   `$PATH`, so it moves with the config it serves: `.config/tmux/scripts/` holds what
   `tmux.conf` binds (e.g. `claude-resume`, `prefix r`). Reference it by its full
   `~/.config/...` path.
-- `tools/` holds the uv projects behind the larger `.local/bin` commands (today `git-prune-branches`,
-  split into modules because it outgrew one file). It is in `.dotignore`, so nothing there reaches
-  `$HOME`. The command in `.local/bin` is a launcher that resolves its own symlink back into this repo and
-  runs `uv run --project tools/<name>`; it stays a `.py` file with the `PYTHON_ARGCOMPLETE_OK` marker so
-  fish completion still finds it. Check a project with `uv run ty check .` from its directory.
+- `tools/` holds the uv projects behind the `.local/bin` commands that outgrew one file, split into
+  modules. It is in `.dotignore`, so nothing there reaches `$HOME`. The command in `.local/bin` is a
+  launcher that resolves its own symlink back into this repo and runs `uv run --project tools/<name>`;
+  it stays a `.py` file so the command keeps its name, and one with tab completion carries the
+  `PYTHON_ARGCOMPLETE_OK` marker so fish completion still finds it. Check a project with
+  `uv run ty check .` from its directory, and run its `tests/`, if it has them, with `uv run pytest`.
 - `benchmarks/` holds one-off measurement studies (script, results JSON, write-up), not
   everyday tooling, so nothing there goes on `$PATH`; scripts are run by path. It is in
   `.dotignore` so `dot` never links it into `$HOME`.

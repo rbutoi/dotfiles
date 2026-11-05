@@ -1,0 +1,254 @@
+"""What the file wants, the changes that get Slack there, and the before -> after table."""
+
+from dataclasses import dataclass, field
+
+from .config import Config
+from .resolve import Resolver, is_live_key, match_sections
+from .slack import Live
+from .snapshot import Base, fact_status
+from .util import UNSECTIONED
+
+
+@dataclass
+class Desired:
+    assign: dict[str, str]  # cid -> section key or UNSECTIONED
+    mute: dict[str, bool]
+    leave: list[str]
+    warnings: list[str] = field(default_factory=list)
+
+
+def wanted_mute(cid: str, section: str | None, policy: dict[str, bool], muted: set[str], unmuted: set[str],
+                base: Base | None) -> bool | None:
+    """What the file says a conversation's mute should be, or None when the file
+    does not manage it. `section` is where the file puts it; plan and pull both
+    decide mutes here so they cannot disagree."""
+    if cid in muted:
+        return True
+    if cid in unmuted:
+        return False
+    if section in policy:
+        return policy[section]
+    if base and cid in base.muted_listed:
+        return False  # taken out of `muted` since the last sync
+    return None
+
+
+def desired_state(cfg: Config, live: Live, base: Base | None, resolver: Resolver, keys: list[str]) -> Desired:
+    warnings: list[str] = []
+
+    def resolve_all(refs: list[str], where: str) -> list[str]:
+        out = []
+        for ref in refs:
+            cid = resolver.resolve(ref)
+            if cid:
+                out.append(cid)
+            elif resolver.departed(ref):
+                warnings.append(f"{where}: you are no longer in {ref!r}; pull drops it")
+            else:
+                warnings.append(f"{where}: {ref!r} is not a conversation you are in (renamed?); skipped")
+        return out
+
+    # A conversation being left is neither moved nor muted on the way out.
+    leave = [cid for cid in resolve_all(cfg.leave, "leave") if cid in live.names]
+    leaving = set(leave)
+
+    assign: dict[str, str] = {}
+    for key, cs in zip(keys, cfg.sections):
+        for cid in resolve_all(cs.refs, f"section {cs.name!r}"):
+            if cid in live.external:
+                warnings.append(f"section {cs.name!r}: {resolver.label(cid)} is shared with another organization, "
+                                "so it stays in External connections; pull drops it from the file")
+                continue
+            assign[cid] = key
+    for cid in resolve_all(cfg.unsectioned or [], "unsectioned"):
+        assign[cid] = UNSECTIONED
+    managed = set(filter(is_live_key, keys))
+    for cid, sid in live.assignment.items():
+        if cid not in assign and sid in managed and cid not in leaving:
+            assign[cid] = UNSECTIONED  # dropped from a section the file manages
+
+    # A section Slack deleted sets no mutes: pull drops it from the file.
+    policy = {k: cs.mute for k, cs in zip(keys, cfg.sections) if cs.mute is not None and not k.startswith("gone:")}
+    muted = set(resolve_all(cfg.muted, "muted"))
+    unmuted = set(resolve_all(cfg.unmuted, "unmuted"))
+    mute: dict[str, bool] = {}
+    for cid in live.names:
+        if cid not in leaving and (value := wanted_mute(cid, assign.get(cid), policy, muted, unmuted, base)) is not None:
+            mute[cid] = value
+    return Desired(assign, mute, leave, warnings)
+
+
+@dataclass
+class Change:
+    kind: str  # create, update, move, order, mute, leave, delete
+    summary: str
+    key: str = ""  # section key the change is about
+    name: str = ""
+    emoji: str = ""
+    cids: list[str] = field(default_factory=list)
+    value: bool = False
+    order: list[str] = field(default_factory=list)
+    rows: list[tuple[str, str, str]] = field(default_factory=list)  # (what, before, after), for the table
+
+
+@dataclass
+class Plan:
+    changes: list[Change]
+    drift: list[str]
+    warnings: list[str]
+
+
+def make_plan(cfg: Config, live: Live, base: Base | None) -> Plan:
+    resolver = Resolver(live, base)
+    keys = match_sections(cfg, live, base)
+    want = desired_state(cfg, live, base, resolver, keys)
+    have_base = base is not None
+    b_sections = base.sections if base else {}
+    b_assign = base.assign if base else {}
+    changes: list[Change] = []
+    drift: list[str] = []
+    live_by_id = live.by_id
+
+    def section_label(key: str) -> str:
+        if key == UNSECTIONED:
+            return "Channels (no section)"
+        # The file's name, so a section being renamed reads the same in every line.
+        if name := next((cs.name for k, cs in zip(keys, cfg.sections) if k == key), None):
+            return name
+        s = live_by_id.get(key)
+        return s.name if s else key
+
+    def place_label(cid: str, key: str) -> str:
+        if key == UNSECTIONED and cid in live.external:
+            return "External connections"
+        return section_label(key)
+
+    def shown(name: str, emoji: str) -> str:
+        return f"{name!r}" + (f" :{emoji}:" if emoji else "")
+
+    # sections: create and update
+    for i, (key, cs) in enumerate(zip(keys, cfg.sections)):
+        if key.startswith("gone:"):
+            drift.append(f"section {cs.name!r} was deleted in Slack since the last sync; pull drops it")
+        elif key.startswith("new:"):
+            changes.append(Change("create", f"create section {cs.name!r}", key=key, name=cs.name, emoji=cs.emoji,
+                                  rows=[("section", "(none)", shown(cs.name, cs.emoji))]))
+        else:
+            s = live_by_id[key]
+            status = fact_status((cs.name, cs.emoji), (s.name, s.emoji), b_sections.get(key), have_base)
+            if status == "drift":
+                drift.append(f"section {cs.name!r}: renamed or re-emojied in Slack to {s.name!r} :{s.emoji}:")
+            elif status != "same":
+                what = f"rename {s.name!r} to {cs.name!r}" if s.name != cs.name else f"re-emoji {cs.name!r}"
+                changes.append(Change("update", what, key=key, name=cs.name, emoji=cs.emoji,
+                                      rows=[("section", shown(s.name, s.emoji), shown(cs.name, cs.emoji))]))
+
+    # channels: one move per target section, which is one bulkUpdate call
+    live_assign = live.assignment
+    moves: dict[str, list[str]] = {}
+    for cid, target in want.assign.items():
+        if target.startswith("gone:"):
+            continue
+        current = live_assign.get(cid, UNSECTIONED)
+        status = fact_status(target, current, b_assign.get(cid), cid in b_assign)
+        if status == "drift":
+            drift.append(f"{resolver.label(cid)} was moved in Slack to {section_label(current)!r}")
+        elif status != "same":
+            moves.setdefault(target, []).append(cid)
+    order_of = {k: i for i, k in enumerate(keys)} | {UNSECTIONED: len(keys)}
+    for target in sorted(moves, key=lambda k: order_of.get(k, len(keys))):
+        cids = sorted(moves[target], key=resolver.label)
+        rows = [(resolver.label(c), place_label(c, live_assign.get(c, UNSECTIONED)), place_label(c, target)) for c in cids]
+        changes.append(Change("move", f"move {len(cids)} into {section_label(target)!r}", key=target, cids=cids,
+                              rows=rows))
+
+    # order
+    if cfg.manage_order:
+        wanted = [k for k in keys if not k.startswith("gone:")]
+        existing = [k for k in wanted if k in live_by_id]
+        existing_set = set(existing)
+        current = [s.id for s in live.standard if s.id in existing_set]
+        has_new = len(existing) != len(wanted)
+        if current != existing or has_new:
+            b_order = [k for k in (base.order if base else []) if k in existing_set]
+            if fact_status(existing, current, b_order, have_base) == "drift" and not has_new:
+                drift.append("sections were reordered in Slack; pull adopts the order")
+            else:
+                before = " > ".join(section_label(s.id) for s in live.standard)
+                after = " > ".join(section_label(k) for k in wanted)
+                changes.append(Change("order", "reorder sections", order=wanted,
+                                      rows=[("top to bottom", before, after)]))
+
+    # mutes: one change per (section, direction)
+    b_muted = base.muted if base else set()
+    b_names = base.names if base else {}
+    groups: dict[tuple[str, bool], list[str]] = {}
+    for cid, value in want.mute.items():
+        current = cid in live.muted
+        status = fact_status(value, current, (cid in b_muted) if cid in b_names else None, have_base and cid in b_names)
+        if status == "drift":
+            drift.append(f"{resolver.label(cid)} was {'muted' if current else 'unmuted'} in Slack")
+        elif status != "same":
+            section = want.assign.get(cid, live_assign.get(cid, UNSECTIONED))
+            groups.setdefault((section, value), []).append(cid)
+    for (section, value), cids in sorted(groups.items(), key=lambda kv: (order_of.get(kv[0][0], 0), not kv[0][1])):
+        cids = sorted(cids, key=resolver.label)
+        verb = "mute" if value else "unmute"
+        was, now = ("unmuted", "MUTED") if value else ("muted", "unmuted")
+        changes.append(Change("mute", f"{verb} {len(cids)} in {section_label(section)!r}", cids=cids, value=value,
+                              rows=[(resolver.label(c), was, now) for c in cids]))
+
+    # leave: one channel per change
+    for cid in want.leave:
+        changes.append(Change("leave", f"leave {resolver.label(cid)}", cids=[cid],
+                              rows=[(resolver.label(cid), "member", "LEFT (a private channel needs a re-invite)")]))
+
+    # delete: custom sections the file listed at the last sync and no longer does
+    for s in live.standard:
+        if base and s.id in base.managed and s.id not in keys:
+            inside = ", ".join(resolver.label(c) for c in s.channel_ids) or "empty"
+            changes.append(Change("delete", f"delete section {s.name!r}", key=s.id, name=s.name,
+                                  rows=[(f"section {s.name!r}", f"holds: {inside}", "DELETED (its channels go to Channels)")]))
+
+    return Plan(changes, drift, want.warnings)
+
+
+def print_plan(plan: Plan, have_base: bool) -> None:
+    for w in plan.warnings:
+        print(f"warning: {w}")
+    if plan.drift:
+        print("\nChanged in Slack since the last sync (apply leaves these alone; pull adopts them):")
+        for d in plan.drift:
+            print(f"  ~ {d}")
+    if not plan.changes:
+        print("\nSlack already matches the file." if not plan.drift else "")
+        return
+    if not have_base:
+        print("\n(No sync snapshot yet, so every difference is treated as a change to push.)")
+    totals = []
+    for kind, title in KIND_TITLES.items():
+        rows = [r for c in plan.changes if c.kind == kind for r in c.rows]
+        if not rows:
+            continue
+        totals.append(f"{title.lower()} {len(rows)}")
+        print(f"\n{title} ({len(rows)})")
+        what_w = min(max(len(r[0]) for r in rows), 48)
+        before_w = min(max(len(r[1]) for r in rows), 40)
+        for what, before, after in rows:
+            if len(before) > 40:  # an order or a long section list: one line each
+                print(f"  {what}\n    before: {before}\n    after:  {after}")
+            else:
+                print(f"  {what:<{what_w}}  {before:<{before_w}}  ->  {after}")
+    print("\nIn all: " + ", ".join(totals))
+
+
+# The table's groups, in the order apply runs them.
+KIND_TITLES = {
+    "create": "Sections created",
+    "update": "Sections renamed or re-emojied",
+    "move": "Channels moved",
+    "order": "Section order",
+    "mute": "Mutes changed",
+    "leave": "Channels left",
+    "delete": "Sections deleted",
+}

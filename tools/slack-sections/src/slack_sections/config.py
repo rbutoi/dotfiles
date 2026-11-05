@@ -1,0 +1,121 @@
+"""The TOML file: loading, validating, and finding it."""
+
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import tomlkit
+from tomlkit.items import AoT, Table
+
+from .util import die, normalize_domain, normalize_emoji
+
+
+CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "slack-sections"
+
+
+@dataclass
+class CfgSection:
+    id: str | None
+    name: str
+    emoji: str
+    mute: bool | None
+    refs: list[str]
+    table: Table
+
+
+@dataclass
+class Config:
+    path: Path
+    doc: tomlkit.TOMLDocument
+    domain: str
+    manage_order: bool
+    sections: list[CfgSection]
+    unsectioned: list[str] | None
+    muted: list[str]
+    unmuted: list[str]
+    leave: list[str]
+
+
+def str_list(value: object, where: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        die(f"{where} must be a list of strings")
+    return [str(v) for v in value]
+
+
+def load_config(path: Path) -> Config:
+    doc = tomlkit.parse(path.read_text())
+    data = doc.unwrap()
+    known = {"workspace", "manage_order", "muted", "unmuted", "leave", "unsectioned", "section"}
+    for key in set(data) - known:
+        print(f"warning: {path}: unknown key {key!r} ignored", file=sys.stderr)
+    if not isinstance(data.get("workspace"), str):
+        die(f"{path}: `workspace` (e.g. \"myteam.slack.com\") is required")
+    sections: list[CfgSection] = []
+    aot = doc.get("section")
+    for i, table in enumerate(aot if isinstance(aot, AoT) else []):
+        t = table.unwrap()
+        if not isinstance(t.get("name"), str) or not t["name"]:
+            die(f"{path}: section #{i + 1} has no name")
+        if "mute" in t and not isinstance(t["mute"], bool):
+            die(f"{path}: section {t['name']!r}: mute must be true or false")
+        sections.append(
+            CfgSection(
+                id=t.get("id") or None,
+                name=t["name"],
+                emoji=normalize_emoji(str(t.get("emoji") or "")),
+                mute=t.get("mute"),
+                refs=str_list(t.get("channels", []), f"section {t['name']!r} channels"),
+                table=table,
+            )
+        )
+    cfg = Config(
+        path=path,
+        doc=doc,
+        domain=normalize_domain(data["workspace"]),
+        manage_order=bool(data.get("manage_order", False)),
+        sections=sections,
+        unsectioned=str_list(data["unsectioned"], "unsectioned") if "unsectioned" in data else None,
+        muted=str_list(data.get("muted", []), "muted"),
+        unmuted=str_list(data.get("unmuted", []), "unmuted"),
+        leave=str_list(data.get("leave", []), "leave"),
+    )
+    validate(cfg)
+    return cfg
+
+
+def validate(cfg: Config) -> None:
+    names = [s.name for s in cfg.sections]
+    if dupes := {n for n in names if names.count(n) > 1}:
+        die(f"{cfg.path}: duplicate section names: {', '.join(sorted(dupes))}")
+    seen: dict[str, str] = {}
+    places = [(f"section {s.name!r}", s.refs) for s in cfg.sections]
+    places += [("unsectioned", cfg.unsectioned or []), ("leave", cfg.leave)]
+    for where, refs in places:
+        for ref in refs:
+            key = normalize_ref(ref)
+            if key in seen:
+                die(f"{cfg.path}: {ref!r} is in both {seen[key]} and {where}")
+            seen[key] = where
+    if both := {normalize_ref(r) for r in cfg.muted} & {normalize_ref(r) for r in cfg.unmuted}:
+        die(f"{cfg.path}: in both muted and unmuted: {', '.join(sorted(both))}")
+
+
+def env_config_path() -> Path | None:
+    env = os.environ.get("SLACK_SECTIONS_CONFIG")
+    return Path(env).expanduser() if env else None
+
+
+def default_config_path() -> Path:
+    if env := env_config_path():
+        return env
+    found = sorted(CONFIG_DIR.glob("*.toml")) if CONFIG_DIR.is_dir() else []
+    if len(found) == 1:
+        return found[0]
+    if not found:
+        die(f"no config in {CONFIG_DIR}; pass --config, or run pull --workspace <domain> --config <path>")
+    die(f"several configs in {CONFIG_DIR} ({', '.join(p.name for p in found)}); pass --config")
+
+
+def normalize_ref(ref: str) -> str:
+    return ref.strip().lstrip("#")

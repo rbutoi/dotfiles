@@ -1,0 +1,284 @@
+"""Merging Slack's changes back into the file, comments and all."""
+
+import difflib
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import tomlkit
+from tomlkit.items import AoT, Table
+
+from .config import load_config
+from .plan import wanted_mute
+from .resolve import Resolver, match_sections
+from .slack import Live, connect, fetch_live
+from .snapshot import fact_status, load_base, save_base
+from .util import UNSECTIONED, ask, atomic_write, die, normalize_domain, normalize_emoji
+
+
+def multiline(items: list[str]) -> Any:
+    array = tomlkit.array()
+    array.extend(items)
+    return array.multiline(bool(items))
+
+
+@dataclass
+class ModelSection:
+    key: str
+    id: str | None
+    name: str
+    emoji: str
+    mute: bool | None
+    refs: list[str]
+    table: Table | None
+
+
+def render_fresh(domain: str, live: Live) -> str:
+    doc = tomlkit.document()
+    doc.add(tomlkit.comment(f"Slack sidebar for {domain}, managed by slack_sections.py (documented in tools/slack-sections in the dotfiles)."))
+    doc.add(tomlkit.comment("pull writes Slack's state here; edit, then apply."))
+    doc.add("workspace", domain)
+    doc.add("manage_order", False)
+    resolver = Resolver(live, None)
+    doc.add("muted", multiline(sorted(ref_for(c, resolver) for c in live.muted)))
+    doc.add("unmuted", multiline([]))
+    doc.add("leave", multiline([]))
+    doc.add("unsectioned", multiline(sorted(live.names[c] for c, s in live.assignment.items()
+                                            if s == UNSECTIONED and c not in live.mpims | live.external)))
+    aot = tomlkit.aot()
+    for s in live.standard:
+        table = tomlkit.table()
+        table.add("id", s.id)
+        table.add("name", s.name)
+        table.add("emoji", s.emoji)
+        table.add("channels", multiline(sorted(ref_for(c, resolver) for c in s.channel_ids if c not in live.external)))
+        aot.append(table)
+    doc.add("section", aot)
+    return tomlkit.dumps(doc)
+
+
+def ref_for(cid: str, resolver: Resolver) -> str:
+    name = resolver.live.names.get(cid)
+    return name if name and cid not in resolver.live.mpims else cid
+
+
+def cmd_pull(path: Path, workspace: str | None) -> None:
+    if not path.exists():
+        if not workspace:
+            die(f"{path} does not exist; pass --workspace <domain> to create it from Slack")
+        domain = normalize_domain(workspace)
+        live = fetch_live(connect(domain))
+        text = render_fresh(domain, live)
+        print(text)
+        if ask(f"write this to {path}? [y/N] ") == "y":
+            atomic_write(path, text)
+            save_base(domain, live, {s.id for s in live.standard}, set(live.muted))
+            print(f"wrote {path}")
+        return
+
+    cfg = load_config(path)
+    base = load_base(cfg.domain)
+    live = fetch_live(connect(cfg.domain))
+    resolver = Resolver(live, base)
+    have_base = base is not None
+    keys = match_sections(cfg, live, base)
+    conflicts: list[str] = []
+    notes: list[str] = []
+    live_by_id = live.by_id
+
+    model = [ModelSection(k, cs.id, cs.name, cs.emoji, cs.mute, list(cs.refs), cs.table)
+             for k, cs in zip(keys, cfg.sections)]
+    unsectioned = list(cfg.unsectioned) if cfg.unsectioned is not None else None
+    muted, unmuted, leave = list(cfg.muted), list(cfg.unmuted), list(cfg.leave)
+
+    # sections Slack deleted, sections Slack created, renames
+    for m in list(model):
+        if m.key.startswith("gone:"):
+            model.remove(m)
+            notes.append(f"section {m.name!r} was deleted in Slack; dropped (its channels follow Slack)")
+    listed = {m.key for m in model}
+    adopted: set[str] = set()
+    for s in live.standard:
+        if s.id not in listed and (base is None or s.id not in base.managed):
+            model.append(ModelSection(s.id, s.id, s.name, s.emoji, None, [], None))
+            adopted.add(s.id)
+            notes.append(f"section {s.name!r} is new to the file; added")
+    for m in model:
+        s = live_by_id.get(m.key)
+        if not s:
+            continue
+        m.id = s.id
+        status = fact_status((m.name, m.emoji), (s.name, s.emoji), base.sections.get(s.id) if base else None, have_base)
+        if status == "drift" or (status == "edit" and not have_base):
+            m.name, m.emoji = s.name, s.emoji
+        elif status == "conflict":
+            conflicts.append(f"section {m.name!r}: Slack has {s.name!r} :{s.emoji}:; kept the file's")
+    pending_delete = {s.id for s in live.standard if s.id not in {m.key for m in model}}
+
+    # departures
+    def drop_departed(refs: list[str], where: str) -> list[str]:
+        kept = []
+        for ref in refs:
+            if resolver.resolve(ref) is None and resolver.departed(ref):
+                notes.append(f"you left {ref!r}; dropped from {where}")
+            else:
+                kept.append(ref)
+        return kept
+
+    for m in model:
+        m.refs = drop_departed(m.refs, f"section {m.name!r}")
+    if unsectioned is not None:
+        unsectioned = drop_departed(unsectioned, "unsectioned")
+    muted, unmuted, leave = (drop_departed(x, w) for x, w in ((muted, "muted"), (unmuted, "unmuted"), (leave, "leave")))
+
+    # assignments
+    def where_listed(cid: str) -> str | None:
+        for m in model:
+            if any(resolver.resolve(r) == cid for r in m.refs):
+                return m.key
+        if unsectioned is not None and any(resolver.resolve(r) == cid for r in unsectioned):
+            return UNSECTIONED
+        return None
+
+    def remove_everywhere(cid: str) -> None:
+        nonlocal unsectioned
+        for m in model:
+            m.refs = resolver.without(m.refs, cid)
+        if unsectioned is not None:
+            unsectioned = resolver.without(unsectioned, cid)
+
+    for cid in live.external:
+        if where_listed(cid) is not None:
+            remove_everywhere(cid)
+            notes.append(f"{resolver.label(cid)} is shared with another organization; dropped (it stays in External connections)")
+
+    managed_keys = {m.key for m in model}
+    leaving = resolver.ids(leave)
+    for cid, current in live.assignment.items():
+        if cid in leaving or cid in live.external:
+            continue
+        listed_at = where_listed(cid)
+        if listed_at is None and current in adopted:
+            pass  # the whole section is new to the file: take its channels as they are
+        elif listed_at is None and current in managed_keys:
+            listed_at = UNSECTIONED  # dropped from a managed section in the file
+        if listed_at is None and current == UNSECTIONED and (unsectioned is None or cid in live.mpims):
+            continue
+        # Judged against the snapshot only if it knew the channel: one joined
+        # since the last sync has no Slack-side move to conflict with.
+        b_assign = base.assign if base else {}
+        status = "edit" if listed_at is None else fact_status(listed_at, current, b_assign.get(cid), cid in b_assign)
+        if status == "same" or (status == "edit" and have_base and listed_at is not None):
+            continue  # an edit in the file that apply has yet to push
+        if status == "conflict":
+            conflicts.append(f"{resolver.label(cid)}: Slack has it in another section; kept the file's")
+            continue
+        if current in pending_delete:
+            continue
+        remove_everywhere(cid)
+        if current == UNSECTIONED:
+            if unsectioned is not None:
+                unsectioned.append(ref_for(cid, resolver))
+        else:
+            target = next(m for m in model if m.key == current)
+            target.refs.append(ref_for(cid, resolver))
+
+    # mutes
+    policy = {m.key: m.mute for m in model if m.mute is not None}
+    muted_ids, unmuted_ids = resolver.ids(muted), resolver.ids(unmuted)
+    for cid in live.names:
+        if cid in leaving:
+            continue
+        section = where_listed(cid)
+        pol = policy.get(section) if section else None
+        wanted = wanted_mute(cid, section, policy, muted_ids, unmuted_ids, base)
+        current = cid in live.muted
+        if wanted is None and not current:
+            continue
+        b = (cid in base.muted) if base and cid in base.names else None
+        # Unmanaged and muted in Slack: nothing in the file to conflict with.
+        status = "edit" if wanted is None else fact_status(wanted, current, b, have_base and b is not None)
+        if status == "same" or (status == "edit" and have_base and wanted is not None and current == b):
+            continue
+        if status == "conflict":
+            conflicts.append(f"{resolver.label(cid)}: {'muted' if current else 'unmuted'} in Slack; kept the file's")
+            continue
+        muted, unmuted = resolver.without(muted, cid), resolver.without(unmuted, cid)
+        if pol != current and (current or pol is not None):
+            (muted if current else unmuted).append(ref_for(cid, resolver))
+        muted_ids, unmuted_ids = resolver.ids(muted), resolver.ids(unmuted)
+
+    # order
+    live_index = {s.id: i for i, s in enumerate(live.standard)}
+    file_order = [m.key for m in model if m.key in live_index]
+    slack_order = sorted(file_order, key=live_index.__getitem__)
+    file_order_set = set(file_order)
+    b_order = [k for k in (base.order if base else []) if k in file_order_set]
+    if file_order != slack_order and (not have_base or file_order == b_order):
+        model.sort(key=lambda m: live_index.get(m.key, len(live_index)))
+        notes.append("sections reordered to match Slack")
+
+    # write back into the tomlkit document
+    doc = cfg.doc
+    current_doc = doc.unwrap()
+    for key, value in (("muted", muted), ("unmuted", unmuted), ("leave", leave)):
+        if value != (current_doc.get(key) or []):
+            doc[key] = multiline(value)
+    if unsectioned is not None and unsectioned != cfg.unsectioned:
+        doc["unsectioned"] = multiline(unsectioned)
+    tables: list[Table] = []
+    for m in model:
+        table = m.table if m.table is not None else tomlkit.table()
+        old = table.unwrap()
+        if m.id and "id" not in old:
+            first = tomlkit.table()  # so the id leads the table, as pull writes it
+            first.add("id", m.id)
+            for k in list(table.keys()):
+                first.add(k, table.item(k))
+            table = first
+        elif m.id and old.get("id") != m.id:
+            table["id"] = m.id
+        if old.get("name") != m.name:
+            table["name"] = m.name
+        if normalize_emoji(str(old.get("emoji") or "")) != m.emoji:
+            table["emoji"] = m.emoji
+        if old.get("channels") != m.refs:
+            table["channels"] = multiline(m.refs)
+        tables.append(table)
+    existing = doc.get("section")
+    # Reassigning the array re-renders the blank lines between tables, so only
+    # do it when a section was added, dropped, reordered or rebuilt.
+    if not (isinstance(existing, AoT) and len(existing) == len(tables)
+            and all(a is b for a, b in zip(existing, tables))):
+        aot = tomlkit.aot()
+        for table in tables:
+            aot.append(table)
+        if "section" in doc:
+            doc["section"] = aot
+        elif tables:
+            doc.add("section", aot)
+
+    managed_after = {m.key for m in model if m.key in live_index} | pending_delete
+    muted_after = resolver.ids(muted)
+
+    old_text = path.read_text()
+    new_text = tomlkit.dumps(doc)
+    for n in notes:
+        print(f"  {n}")
+    for c in conflicts:
+        print(f"  conflict: {c}")
+    if new_text == old_text:
+        print("The file already matches Slack.")
+        save_base(cfg.domain, live, managed_after, muted_after)
+        return
+    sys.stdout.writelines(difflib.unified_diff(old_text.splitlines(True), new_text.splitlines(True),
+                                               str(path), f"{path} (from Slack)"))
+    if not have_base:
+        print("\nNo sync snapshot yet: everything that differs above is taken from Slack.")
+    if ask(f"\nwrite {path}? [y/N] ") != "y":
+        print("not written")
+        return
+    atomic_write(path, new_text)
+    save_base(cfg.domain, live, managed_after, muted_after)
+    print(f"wrote {path}")
