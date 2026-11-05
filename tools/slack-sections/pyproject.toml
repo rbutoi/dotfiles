@@ -1,0 +1,16 @@
+[project]
+name = "slack-sections"
+version = "0.1.0"
+description = "Manage a Slack sidebar's sections, mutes and memberships as a TOML file."
+requires-python = ">=3.11"
+dependencies = ["tomlkit>=0.13", "truststore>=0.10"]
+
+[project.scripts]
+slack-sections = "slack_sections.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "ty"]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.14"]
+build-backend = "uv_build"
