@@ -91,7 +91,8 @@ dua = "latest"
 duf = "latest"
 eza = "latest"
 fd = "latest"
-fzf = "latest"
+# fzf is a Homebrew formula (Brewfile), not mise: only brew installs fzf-preview.sh
+# next to the binary, and fish's `fzf_preview_file_cmd` runs it by name.
 go = "latest"
 hyperfine = "latest"
 kubectl = "latest"

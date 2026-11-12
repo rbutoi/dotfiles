@@ -50,6 +50,9 @@ set -gx FZF_DEFAULT_OPTS "--bind 'ctrl-v:page-down,alt-v:page-up'"
 set -gx fzf_preview_dir_cmd eza --all --color=always
 set -gx fzf_fd_opts --hidden
 set -gx fzf_diff_highlighter delta --paging=never --width=20
+# fzf-preview.sh is fzf's own previewer (bat for text, chafa/kitten for images). Homebrew's
+# fzf formula installs it on PATH; mise's fzf and the release tarball don't, so fzf lives in
+# the Brewfile and not in mise.
 set -gx fzf_preview_file_cmd fzf-preview.sh
 
 set fzf_history_time_format %a %b %d %H:%M:%S
