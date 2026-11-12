@@ -1,0 +1,25 @@
+#:schema https://docs.jj-vcs.dev/latest/config-schema.json
+
+# Show only the local part of author emails in the log graph. Everyone in the org
+# shares the @domain, so it's pure noise at graph width. `.local()` is jj's own
+# built-in "everything before the @" accessor — no domain is hardcoded here, so
+# this stays correct for commits authored under any other address too.
+#
+# The upstream default is `coalesce(signature.email(), email_placeholder)`. jj
+# already defines `format_short_signature_oneline` as the .local() variant, but
+# `builtin_log_compact` (via format_short_commit_header) reaches for the full
+# `format_short_signature`, hence this override rather than a template swap.
+# `jj show` / `jj describe` are unaffected — those use format_detailed_signature,
+# which keeps the full `Name <email>`.
+#
+# It also appends the signature's own date; the header's committer date follows,
+# so a row reads "radu 3 days ago / 2 hours ago". The header is the only builtin
+# caller and passes `commit.author()`, which is why this alias can carry the date.
+#
+# Needs `format_timestamp` from 10-recency-timestamps.toml.
+
+[template-aliases]
+'format_short_signature(signature)' = '''
+coalesce(signature.email().local(), email_placeholder)
+++ " " ++ format_timestamp(signature.timestamp()) ++ " /"
+'''
