@@ -1,16 +1,15 @@
 # -*- mode: conf-unix -*-
 
 cmd + ctrl - return : open -a Ghostty
-# cmd + ctrl - return : open -a kitty
 cmd + ctrl - e      : open /Applications/Emacs.app
 cmd + ctrl - i      : open "/Applications/Google Chrome.app"
-cmd + ctrl - s      : open /Applications/Slack.app
 
 f14         : osascript -e "set volume output volume ((output volume of (get volume settings)) - 5)"
 f15         : osascript -e "set volume output volume ((output volume of (get volume settings)) + 5)"
 shift - f14 : osascript -e "set volume output volume ((output volume of (get volume settings)) - 1)"
 shift - f15 : osascript -e "set volume output volume ((output volume of (get volume settings)) + 1)"
 
+# volume keys on Filco Majestouch 2
 # ref: https://github.com/p5quared/apple-music.nvim/blob/ed0b10dbd28f544ebbf04694c6056fed6b63394f/lua/apple-music/init.lua
 cmd         - f13 : osascript -e 'tell application "Music" to playpause'
 cmd + alt   - f14 : osascript -e 'tell application "Music" to play previous track'
