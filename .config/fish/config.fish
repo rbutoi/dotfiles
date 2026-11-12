@@ -21,7 +21,8 @@ set -gx RIPGREP_CONFIG_PATH ~/.config/ripgreprc
 
 status is-interactive || exit
 
-set fish_transient_prompt 1
+# # set fish_transient_prompt 1
+# set -e fish_transient_prompt
 
 # PATH mode for the shell I type into: each tool's install dir goes on PATH,
 # re-evaluated at each prompt and cd (~8ms when nothing changed), so commands
@@ -35,6 +36,8 @@ mise activate fish | source
 ############
 
 set -g fish_greeting ''
+
+set pure_show_system_time true
 
 # pure renders synchronously; fish-async-prompt runs its git segment in a
 # background fish and repaints when it finishes, so the prompt appears at once
