@@ -28,7 +28,7 @@
  ;; If you edit it by hand, you could mess it up, so be careful.
  ;; Your init file should contain only one such instance.
  ;; If there is more than one, they won't work right.
- )
+ '(variable-pitch ((t (:family "Source Sans 3")))))
 
 ;;; Themes:
 ;; a17a19a8af2561d170203c4e7d304fe21af4a221364f1012f932778a4f337922  .config/emacs/elpaca/sources/batppuccin-emacs/batppuccin-macchiato-theme.el
