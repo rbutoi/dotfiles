@@ -1,7 +1,12 @@
 ;;; init-langs.el --- Programming languages  -*- lexical-binding: t; -*-
 
 ;; Web
-(use-package typescript-mode)
+;; No `typescript-mode' package: Emacs 31's built-in `typescript-ts-mode' (via
+;; `typescript-ts-mode-maybe' in `auto-mode-alist') knows the pinned grammar sources and, with
+;; `treesit-auto-install-grammar' at its default `ask', offers to build them on first use of a
+;; .ts/.tsx file, so there is nothing to preload (treesit-auto was banished for load time, see
+;; init-fns.el). Without the grammars the mode silently falls back to the old `typescript-mode',
+;; which derives from plain `prog-mode', so no eglot hook for TypeScript ever fired.
 (use-package svelte-mode
   :config
   (with-eval-after-load 'eglot

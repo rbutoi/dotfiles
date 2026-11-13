@@ -2,15 +2,36 @@
 
 (use-package eglot :ensure nil
   :hook ((eglot-managed-mode . (lambda () (eglot-inlay-hints-mode -1))) ; distracting
-         ((fish-mode js-base-mode typescript-base-mode svelte-mode terraform-mode
+         ;; `typescript-ts-base-mode' (not "typescript-base-mode", which doesn't exist and made
+         ;; this hook a silent no-op) is the parent of both typescript-ts-mode and tsx-ts-mode;
+         ;; `js-base-mode' covers js-ts-mode.
+         ((fish-mode js-base-mode typescript-ts-base-mode svelte-mode terraform-mode
                      c++-mode go-mode rust-mode clojure-mode cue-mode)
           . eglot-ensure))
   :custom (eglot-autoshutdown t)
+  :config
+  ;; The Corfu wiki's eglot recipe: the cache buster makes the capf fetch candidates from the
+  ;; server again rather than reuse an earlier completion table, which matters for servers
+  ;; that return many candidates up front, as typescript-language-server tends to.
+  ;; https://github.com/minad/corfu/wiki
+  (advice-add 'eglot-completion-at-point :around #'cape-wrap-buster)
   :general
   (:keymaps 'eglot-mode-map
             "C-c r"  'eglot-rename
             "C-c a"  'eglot-code-actions
             "<f7>"   'eglot-momentary-inlay-hints))
+
+;; Needed for monorepos (one git root, a package.json/tsconfig.json and
+;; node_modules per package). Eglot's project root is the git root, and typescript-language-server
+;; looks for `node_modules/typescript' in that root, finds none and exits ("Could not find a valid
+;; TypeScript installation"). This makes eglot treat the nearest package.json/tsconfig.json
+;; directory as the project, but only while eglot looks it up (`eglot-lsp-context'), so
+;; project.el commands in the same buffers keep the git root. It also prefers the project's own
+;; node_modules/.bin tools over PATH. Default server is typescript-language-server; no setup call
+;; is needed, it hooks into eglot on load. Optional later: `eglot-typescript-preset-rass-tools'
+;; (e.g. biome) combines servers through rassumfrassum.
+(use-package eglot-typescript-preset
+  :after eglot)
 
 (use-package eglot-python-preset
   :disabled
