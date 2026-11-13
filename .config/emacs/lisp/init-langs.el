@@ -22,7 +22,10 @@
 (use-package terraform-mode)
 (use-package i3wm-config-mode)
 (use-package nix-mode)
-(use-package cue-mode)
+(use-package cue-mode
+  :config
+  (with-eval-after-load 'eglot
+    (add-to-list 'eglot-server-programs '(cue-mode . ("cue" "lsp")))))
 (add-to-list 'auto-mode-alist '("CODEOWNERS" . gitignore-mode))
 
 ;; Systems programming

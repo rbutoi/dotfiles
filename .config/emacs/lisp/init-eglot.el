@@ -3,7 +3,7 @@
 (use-package eglot :ensure nil
   :hook ((eglot-managed-mode . (lambda () (eglot-inlay-hints-mode -1))) ; distracting
          ((fish-mode js-base-mode typescript-base-mode svelte-mode terraform-mode
-                     c++-mode go-mode rust-mode clojure-mode)
+                     c++-mode go-mode rust-mode clojure-mode cue-mode)
           . eglot-ensure))
   :custom (eglot-autoshutdown t)
   :general

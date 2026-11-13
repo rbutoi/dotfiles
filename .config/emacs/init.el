@@ -12,3 +12,5 @@
 (require 'init-langs)
 (require 'init-vcs)
 (require 'init-ext)
+
+(require 'work nil :noerror)
