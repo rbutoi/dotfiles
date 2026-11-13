@@ -10,7 +10,7 @@ from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 
-from .util import POOL, chunks, die, plural, run
+from .util import POOL, chunks, die, plural, run, span
 
 
 # A throwaway branch for running a PR's CI with a temporary change: `fix/tmp/x`, `fix/tmp-x`, `fix/PLA-1-tmp-x`.
@@ -24,7 +24,7 @@ class Rebase:
     """A tip's unpushed commits that a remote branch has copies of by author and date, not by patch."""
     note: str  # "5 unpushed, all look rebased from origin/x"
     branches: list[str]  # the remote branches holding the copies, the one holding most first
-    newest: str = ""  # "committed Oct 23 14:25 here, 14:55 there": the last copied commit here, and its copy
+    newest: str = ""  # "the copy there is 30 minutes newer (...)": the last copied commit here against its copy
 
 
 @dataclass
@@ -133,7 +133,11 @@ class Repo:
                 # Author dates are equal by construction, so the committer dates are what say which copy is newer.
                 mine, theirs = max(pairs, key=lambda p: committed[p[0]])
                 stamp = lambda t: datetime.fromtimestamp(t).strftime("%b %d %H:%M")
-                newest = f"committed {stamp(committed[mine])} here, {stamp(committed[theirs])} there"
+                gap = committed[theirs] - committed[mine]
+                newest = ("the copy there is " + span(gap) + " newer" if gap > 0 else
+                          "this is " + span(-gap) + " newer than the copy there" if gap < 0 else
+                          "same commit time as the copy there") + \
+                         f" ({stamp(committed[mine])} here, {stamp(committed[theirs])} there)"
                 notes[tip] = Rebase(f"{total} unpushed, {how} rebased from {tally.most_common(1)[0][0]}",
                                     [n for n, _ in tally.most_common(COPY_BRANCHES)], newest)
         return {t for t in tips if safe.get(t)}, notes

@@ -47,3 +47,11 @@ def chunks(items: list, size: int) -> list[list]:
 
 def plural(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def span(seconds: int) -> str:
+    """A length of time in its largest whole unit: "45 seconds", "30 minutes", "2 hours", "3 days"."""
+    for unit, size in (("day", 86400), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            return plural(seconds // size, unit)
+    return plural(seconds, "second")
