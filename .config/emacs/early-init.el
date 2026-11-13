@@ -1,5 +1,10 @@
 ;;; early-init.el --- Early Emacs config  -*- lexical-binding: t; -*-
 
+;; Benchmark probe: .local/bin/emacs_bench.py sets this to lisp/startup-probe.el
+;; in the throwaway instances it spawns.  In a normal start it is one `getenv'.
+(when-let* ((probe (getenv "EMACS_STARTUP_PROBE")))
+  (load probe nil :nomessage))
+
 (load "early-init-work.el" :noerror :nomessage)
 
 (setq my/original-gc-cons-threshold  gc-cons-threshold
