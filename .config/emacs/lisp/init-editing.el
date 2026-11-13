@@ -52,7 +52,8 @@
   :general ("C-," 'goto-last-change))
 
 (use-package treemacs                   ; side panel file tree
-  :defer 1
+  :ensure t
+  ;; :defer t
   :general
   (  "C-S-M-SPC" 'treemacs)
   ("C-x C-M-SPC" 'treemacs)             ; cli
@@ -62,6 +63,7 @@
   :config
   (treemacs-project-follow-mode))
 (use-package treemacs-magit :after treemacs)
+(add-hook 'elpaca-after-init-hook #'treemacs-start-on-boot)
 
 (use-package smartparens
   :general ("M-D" 'sp-splice-sexp)
