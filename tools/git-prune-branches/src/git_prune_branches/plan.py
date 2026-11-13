@@ -110,9 +110,11 @@ def plan(repo: Repo, pr_lookup: PrLookup, holders: Future, delete_ignored: bool,
     test_parent = repo.test_parents(tests, open_now) if tests and open_now is not None else {}
     tests_unknown = open_prs is not None and open_now is None
     for b in everything:
-        # A branch whose PR lookup failed, or never ran, has an unknown PR; a detached HEAD has none.
+        # A branch whose PR lookup failed has an unknown PR. A detached HEAD has none, and neither does a branch in
+        # a repo with no lookup to make (origin is not on GitHub, or `gh` is missing): there is nothing to fail
+        # there, so its PRs are known to be none, not unknown.
         judge(repo, b, prs.get(b.name, []), behind.get(b.name, set()), absorbed, preserved, rebased, covered, test_parent,
-              pr_known=not b.name or b.name in prs, tests_unknown=tests_unknown)
+              pr_known=not b.name or not pr_lookup or b.name in prs, tests_unknown=tests_unknown)
 
     # Why a worktree stays, as the (rank, group, detail) of the table row it is listed under.
     reasons: dict[Path, tuple[int, str, str]] = {}
