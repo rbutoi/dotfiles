@@ -23,8 +23,10 @@ A branch is finished when nothing on it is left to come back for:
 - every commit past the default branch also exists on a remote-tracking ref, by
   commit or by patch-id (`git patch-id --stable`), so it can be fetched back: a
   branch that was pushed, a stack whose commits live on its PRs' branches, a local
-  copy that was rebased. A merge commit counts only when the remote has that very
-  commit, since its conflict resolutions have no patch-id to match; or
+  copy that was rebased. The local branch behind the default (`main` for origin/main)
+  counts as a remote here: it often runs ahead of origin for a while, and work that
+  landed on it is not going anywhere. A merge commit counts only when the remote has
+  that very commit, since its conflict resolutions have no patch-id to match; or
 - merging it into a remote branch that holds copies of its commits (same author and
   date) changes nothing, so that branch already has all of its work. This is the
   squash check against a remote branch, and it covers what patch-ids cannot: a conflicted
