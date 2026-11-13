@@ -101,7 +101,10 @@ node = "latest"
 "pipx:grip" = "latest"
 python = "latest"
 ripgrep = "latest"
-rust = "stable"
+# rust-analyzer is a rustup component, not part of the default profile. Without it,
+# ~/.cargo/bin/rust-analyzer (a rustup proxy) falls back to PATH, finds mise's
+# rust-analyzer shim, which execs the rustup proxy again: "infinite recursion detected".
+rust = { version = "stable", components = "rust-analyzer,rust-src" }
 tmux = "latest"
 ty = "latest"
 uv = "latest"
