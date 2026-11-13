@@ -67,14 +67,14 @@ def judge(repo: Repo, b: Branch, prs: list[dict], behind: set[str], absorbed: se
     elif b.tip in absorbed:
         verdict(2, f"Changes already in {repo.default}", "squashed, or landed under another branch", finished=True)
     elif b.tip in preserved and pr_known:
-        verdict(3, "Every commit is on a remote branch", finished=True)
+        verdict(3, "Every commit is on a remote branch or local main", finished=True)
     elif b.tip in covered and pr_known:
-        verdict(4, "Every change is on a remote branch", f"{covered[b.tip]} has what these commits changed", finished=True)
+        verdict(4, "Every change is on a remote branch or local main", f"{covered[b.tip]} has what these commits changed", finished=True)
     else:
         detail = f"{plural(b.ahead, 'commit')}" + (" beyond the PR" if prs else "")
         if b.tip in preserved:
-            # Pushed work is safe, but a pushed branch may well have an open PR, which keeps it.
-            detail += "; all pushed, but the PR lookup failed, so one may be open"
+            # Work that landed elsewhere is safe, but a pushed branch may well have an open PR, which keeps it.
+            detail += "; all on a remote branch or local main, but the PR lookup failed, so one may be open"
         elif b.tip in covered:
             detail += f"; {covered[b.tip]} has all of it, but the PR lookup failed, so one may be open"
         verdict(12, f"Commits not in {repo.default}", detail + (f"; {rebased[b.tip]}" if b.tip in rebased else ""))
@@ -104,7 +104,7 @@ def plan(repo: Repo, pr_lookup: PrLookup, holders: Future, delete_ignored: bool,
     preserved, copies = on_remote.result()
     covered, gaps = repo.covered(copies)
     # What the list says about the copies: where they are, and for a tip that stays, how far off the closest is.
-    rebased = {tip: "; ".join(filter(None, [r.note, gaps.get(tip)])) for tip, r in copies.items()}
+    rebased = {tip: "; ".join(filter(None, [r.note, r.newest, gaps.get(tip)])) for tip, r in copies.items()}
     tests = {n: b.tip for n, b in branches.items() if TEST_BRANCH.search(n) and b.ahead}
     open_now = open_prs.result() if open_prs else None
     test_parent = repo.test_parents(tests, open_now) if tests and open_now is not None else {}

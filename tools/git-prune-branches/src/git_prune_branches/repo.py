@@ -6,6 +6,7 @@ import shutil
 import subprocess
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 from functools import cached_property
 from pathlib import Path
 
@@ -23,6 +24,7 @@ class Rebase:
     """A tip's unpushed commits that a remote branch has copies of by author and date, not by patch."""
     note: str  # "5 unpushed, all look rebased from origin/x"
     branches: list[str]  # the remote branches holding the copies, the one holding most first
+    newest: str = ""  # "committed Oct 23 14:25 here, 14:55 there": the last copied commit here, and its copy
 
 
 @dataclass
@@ -40,6 +42,16 @@ class Repo:
     def default_tree(self) -> str:
         # First read after the fetch, so it is the tree the fetch moved the default to.
         return self.out("rev-parse", f"{self.default}^{{tree}}")
+
+    @cached_property
+    def local_default(self) -> list[str]:
+        """The local branch behind the default (`refs/heads/main` for origin/main), as a one-item list to splice into a
+        rev list, or empty if there is none. Local `main` often runs ahead of `origin/main` for a while, and work that
+        landed there is as safe as work on a remote branch: this is a branch, not something that gets pruned."""
+        name = self.default.split("/", 1)[-1]
+        ref = f"refs/heads/{name}"
+        found = name != self.default and self.git("rev-parse", "--verify", "-q", ref, check=False).returncode == 0
+        return [ref] if found else []
 
     def present(self, oids: set[str]) -> set[str]:
         """The subset of `oids` this clone has, in one `cat-file` call."""
@@ -60,25 +72,28 @@ class Repo:
         return result
 
     def on_remote(self, tips: set[str]) -> tuple[set[str], dict[str, Rebase]]:
-        """(the tips whose every commit past the default branch is also on a remote-tracking ref,
-        for each other tip, the remote branches its commits were rebased from)."""
+        """(the tips whose every commit past the default branch is also on a remote-tracking ref or the local
+        default branch, for each other tip, the branches its commits were rebased from)."""
         if not tips:
             return set(), {}
         ours = [*sorted(tips), f"^{self.default}", "--"]
         # Children before parents, so walking it backwards visits a commit after its parents.
-        parents, author = {}, {}
-        for line in self.out("log", "--topo-order", "--format=%H %ae %at %P", *ours).splitlines():
-            c, email, when, *ps = line.split()
-            parents[c], author[c] = ps, (email, when)
+        parents, author, committed = {}, {}, {}
+        for line in self.out("log", "--topo-order", "--format=%H %ae %at %ct %P", *ours).splitlines():
+            c, email, when, ct, *ps = line.split()
+            parents[c], author[c], committed[c] = ps, (email, when), int(ct)
         # What the remote has that the default branch lacks, keyed by who wrote it and when.
         remote, remote_by_author = set(), {}
-        for line in self.out("log", "--remotes=origin", "--format=%H %ae %at", *ours[len(tips):]).splitlines():
-            c, *key = line.split()
+        for line in self.out("log", "--remotes=origin", *self.local_default, "--format=%H %ae %at %ct",
+                              *ours[len(tips):]).splitlines():
+            c, email, when, ct = line.split()
             remote.add(c)
-            remote_by_author[tuple(key)] = c
+            remote_by_author[email, when] = c
+            committed[c] = int(ct)
         # One pass fingerprints both sides. Empty commits have no patch-id and nothing to lose.
         with subprocess.Popen(["git", "log", "--no-merges", "--no-ext-diff", "-p", "--format=commit %H",
-                               "--remotes=origin", *ours], cwd=self.root, stdout=subprocess.PIPE, text=True) as log:
+                               "--remotes=origin", *self.local_default, *ours], cwd=self.root,
+                              stdout=subprocess.PIPE, text=True) as log:
             ids = subprocess.run(["git", "patch-id", "--stable"], cwd=self.root, stdin=log.stdout,
                                  capture_output=True, text=True).stdout
         patch = {c: p for p, c in (line.split() for line in ids.splitlines())}
@@ -94,7 +109,7 @@ class Repo:
         # on patch, is a rebased copy. Authorship can collide, so this only annotates; it never decides.
         notes = {}
         for tip in tips - {t for t in tips if safe.get(t)}:
-            seen, stack, only_here, copies = set(), [tip], 0, []
+            seen, stack, only_here, copies, pairs = set(), [tip], 0, [], []
             while stack:
                 c = stack.pop()
                 if c in seen or c not in parents:
@@ -104,16 +119,23 @@ class Repo:
                 if not on[c] and len(parents[c]) < 2:
                     if copy := remote_by_author.get(author[c]):
                         copies.append(copy)
+                        pairs.append((c, copy))
                     else:
                         only_here += 1
             if copies:
                 # A stack's commits sit on every branch above them, so name the branches that hold the most.
-                tally = Counter(n for c in copies[:5] for n in self.out("branch", "-r", "--contains", c).split()
-                                if n != "->" and not n.endswith("/HEAD"))
+                tally = Counter(n for c in copies[:5]
+                                for n in self.out("for-each-ref", "--contains", c, "--format=%(refname:short)",
+                                                  "refs/remotes/origin/", *self.local_default).split()
+                                if n != "origin" and not n.endswith("/HEAD"))
                 total = len(copies) + only_here
                 how = "all look" if not only_here else f"{len(copies)} look"
+                # Author dates are equal by construction, so the committer dates are what say which copy is newer.
+                mine, theirs = max(pairs, key=lambda p: committed[p[0]])
+                stamp = lambda t: datetime.fromtimestamp(t).strftime("%b %d %H:%M")
+                newest = f"committed {stamp(committed[mine])} here, {stamp(committed[theirs])} there"
                 notes[tip] = Rebase(f"{total} unpushed, {how} rebased from {tally.most_common(1)[0][0]}",
-                                    [n for n, _ in tally.most_common(COPY_BRANCHES)])
+                                    [n for n, _ in tally.most_common(COPY_BRANCHES)], newest)
         return {t for t in tips if safe.get(t)}, notes
 
     def test_parents(self, tips: dict[str, str], open_prs: dict[str, dict]) -> dict[str, dict]:
