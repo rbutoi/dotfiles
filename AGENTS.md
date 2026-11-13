@@ -156,6 +156,12 @@ footer mapping `custom-safe-themes` SHAs to the elpaca source files they came fr
 **Commit messages:** `area: lowercase summary` (`fish:`, `git:`, `shells:`, `emacs:`),
 occasionally conventional (`fix(scc-commits):`, `perf(...)`).
 
+**Commit as you go.** The repo is the live config, so finished work left uncommitted just
+sits in the working tree. Commit each logical change when it is done and verified, one area per
+commit, without waiting to be asked. Stage by path (`git add <files you changed>`), never
+`git add -A` or `commit -a`: other sessions and the user edit this tree at the same time, and
+their in-progress files must not land in your commit.
+
 **Comments carry the reasoning.** Configs and the `.local/bin` scripts document *why* a
 choice was made — which upstream bug forced it, which obvious alternative was rejected and
 what broke (see the `git_maintenance_tick.py` docstring, `.config/git/config`'s notes on
