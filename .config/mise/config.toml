@@ -129,7 +129,12 @@ docker-cli = "latest"
 docker-compose = "latest"
 stern = "latest"
 qsv = "latest"
+# typescript is 7.x (native Go port): it has `tsc --lsp` but no tsserver, which
+# typescript-language-server (eglot's TS server) needs. That server uses the `typescript` it finds
+# in the project's node_modules, so project work is fine; for a project that pins an older
+# version at the mise level, see the mise.local.toml in that repo.
 "npm:typescript" = "latest"
+"npm:typescript-language-server" = "latest"
 bazelisk = "latest"
 tokei = "latest"
 bats = "latest"
