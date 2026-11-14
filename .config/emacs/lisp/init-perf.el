@@ -156,5 +156,38 @@
   (when (fboundp 'eglot-typescript-preset-setup)
     (eglot-typescript-preset-setup)))
 
+;;;; 5. `perf/idle-hook': start what is not needed in the first second later
+;;
+;; What: a hook run once, from an idle timer half a second after startup has
+;; finished.  A use-package form opts in with `:hook (perf/idle . MODE)'
+;; instead of `:hook elpaca-after-init'.  Members: google-this-mode and
+;; atomic-chrome's server (init-ext.el).
+;;
+;; Why: both are global and wanted eventually, but neither in the first
+;; second.  google-this is the first thing at startup to need url.el:
+;; requiring it loads url, url-parse, url-cookie, auth-source, eieio, json and
+;; mailcap (~87 ms in batch); atomic-chrome adds websocket and bindat.  The
+;; work still happens, a moment after the frame is usable, and only once Emacs
+;; has been idle for half a second, so it does not land on the first keys typed.
+;;
+;; Saved: little under elpaca, ~15 ms of startup (10 paired rounds, +/-13 ms:
+;; within noise), because elpaca's own menu code (elpaca-menu-melpa and
+;; -elpa) loads url at startup anyway; what is left to defer is google-this
+;; itself and websocket.  Under package.el, where nothing else needs url, the
+;; two cost 47 and 74 ms (the emacs-no-elpaca branch's measurement).
+;;
+;; Delete when: never as such; it is the place for anything else that can wait.
+;; Move a member back to `elpaca-after-init' if something must be on from the
+;; first frame.
+
+(defvar perf/idle-hook nil
+  "Run once, from an idle timer, half a second after startup has finished.")
+
+(defun perf/schedule-idle-hook ()
+  (run-with-idle-timer 0.5 nil #'run-hooks 'perf/idle-hook))
+
+;; After elpaca's hook, when every use-package :hook form has been evaluated.
+(add-hook 'elpaca-after-init-hook #'perf/schedule-idle-hook 90)
+
 (provide 'init-perf)
 ;;; init-perf.el ends here

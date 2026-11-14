@@ -35,12 +35,12 @@
   (Man-notify-method 'aggressive)
   :general (:keymaps 'Man-mode-map "/" 'isearch-forward-word))
 
-(use-package google-this :hook elpaca-after-init)
+(use-package google-this :hook (perf/idle . google-this-mode)) ; see init-perf.el
 
 ;; Edit browser textareas in Emacs.  The server has to start from a hook: with
 ;; `use-package-always-defer' nothing loads the package, so a `:config' form
-;; calling it would never run.
-(use-package atomic-chrome :hook (elpaca-after-init . atomic-chrome-start-server))
+;; calling it would never run.  `perf/idle': see init-perf.el.
+(use-package atomic-chrome :hook (perf/idle . atomic-chrome-start-server))
 
 
 (provide 'init-ext)
