@@ -20,11 +20,14 @@
 ;; Emacs 31.1, 130-odd elpaca packages, native compilation on.  Startup is
 ;; process start to idle; restart is `restart-emacs' to the new process idle.
 ;;
-;; Sections 1-3 together, 2026-11-13 (emacs_bench.py compare baseline perf-1):
-;; startup 1839 -> 1389 ms, restart 4538 -> 2329 ms.
+;; All of it together, plus the eln-cache fix in early-init.el, 2026-11-13
+;; (emacs_bench.py compare baseline perf-2): startup 1839 -> 1102 ms, restart
+;; 4538 -> 1327 ms (shutdown hooks 2435 -> 55 ms).
 ;;
-;; What is *not* here: `gc-cons-threshold' during startup and the other
-;; long-standing speedups in early-init.el.
+;; What is *not* here: `gc-cons-threshold' during startup, and the eln-cache
+;; redirect at the top of early-init.el (not a workaround, but its position
+;; matters: below the elpaca bootstrap it made elpaca native-compile its own
+;; files on every start).
 
 ;;; Code:
 
@@ -40,13 +43,18 @@
 ;; files; the walk alone was ~310 ms) and track-changes inside a clone of Emacs
 ;; itself.  Declaring `:main' makes elpaca skip the walk.
 ;;
+;; Why a list and not a rule derived from the recipe's `:files': MELPA's
+;; default `:files' includes "lisp/*.el" for every package, so a subdirectory
+;; in `:files' says nothing about where the main file is.  Only the checkout
+;; does, and looking there is the walk this avoids.
+;;
 ;; Saved: ~320 ms of startup (elpaca--directory-files-recursively, self time:
 ;; 327 -> 9 ms).
 ;;
-;; Delete when: elpaca caches the answer across sessions, or cmake-mode /
-;; track-changes stop being installed from a monorepo.  (track-changes ships
-;; with Emacs 31; `:ensure nil' on it would drop the Emacs clone entirely, at
-;; the cost of running the built-in version.)
+;; Delete when: elpaca searches only the recipe's files, or caches the answer
+;; across sessions.  The track-changes entry can go sooner: Emacs 31 ships
+;; track-changes, and its only user here (copilot) is disabled, so
+;; `:ensure nil' on it in init-programming.el would drop the Emacs clone too.
 ;;
 ;; To find the next one: `emacs_bench.py profile --functions elpaca' and look
 ;; at `elpaca--directory-files-recursively'.
@@ -58,9 +66,9 @@
 
 (defun perf/elpaca-main-file (recipe)
   "Return `(:main FILE)' for RECIPE if `perf/elpaca-main-files' knows it."
-  (when-let* ((name (or (plist-get recipe :package)
-                        (and (plist-get recipe :id) (symbol-name (plist-get recipe :id)))))
-              (main (cdr (assoc name perf/elpaca-main-files))))
+  (when-let* ((id (plist-get recipe :id))
+              (main (cdr (assoc (or (plist-get recipe :package) (symbol-name id))
+                                perf/elpaca-main-files))))
     (list :main main)))
 
 (add-hook 'elpaca-recipe-functions #'perf/elpaca-main-file)
@@ -72,14 +80,17 @@
 ;; Why: on macOS auto-dark decides light or dark at startup by running an
 ;; AppleScript ("tell application System Events to ... dark mode") in-process.
 ;; That call alone took ~300 ms, on the main thread, before the first frame is
-;; usable.  Emacs already tracks the appearance natively and keeps it current,
-;; so it answers instantly (checked: same answer as the AppleScript).
-;; The original is still the fallback when the variable is nil, so a build that
-;; does not provide it behaves as before.
+;; usable.  Emacs already tracks the appearance natively and keeps it current
+;; (auto-dark itself listens to `ns-system-appearance-change-functions' for
+;; changes; only this initial check goes through AppleScript, which its own
+;; FIXME there points at).  Checked: same answer as the AppleScript.  The
+;; original is still the fallback when the variable is nil.
 ;;
 ;; Saved: ~320 ms of startup (auto-dark's use-package :init: 332 -> 14 ms).
 ;;
-;; Delete when: auto-dark reads `ns-system-appearance' itself.
+;; Delete when: auto-dark reads `ns-system-appearance' itself.  If this advice
+;; silently stops matching (the function is private), the 300 ms comes back:
+;; `emacs_bench.py profile' lists auto-dark near the top again.
 
 (defun perf/auto-dark-ns-appearance (orig)
   "Answer `auto-dark--is-dark-mode-ns' from `ns-system-appearance' when set."
@@ -89,36 +100,63 @@
 
 (advice-add 'auto-dark--is-dark-mode-ns :around #'perf/auto-dark-ns-appearance)
 
-;;;; 3. treemacs: save its workspace without visiting a buffer
+;;;; 3. treemacs: write its workspace file instead of visiting it
 ;;
-;; What: run `treemacs--persist' with the mode and save machinery switched off.
+;; What: while `treemacs--persist' runs, `find-file-noselect' returns a plain
+;; buffer and `save-buffer' is a `write-region' of it.
 ;;
 ;; Why: treemacs saves its 68-byte workspace file (var/treemacs/persist.org)
-;; from `kill-emacs-hook' by visiting it with `find-file-noselect' and calling
-;; `save-buffer'.  Because the file is called .org that starts Org mode, then
-;; `find-file-hook', `after-change-major-mode-hook' (where the global minor
-;; modes enable themselves and add buffer-local save hooks) and
-;; `before-save-hook' run, loading much of the config for the first time in a
-;; fresh session.  It was the largest single item in a restart.
-;; Switching those off for the duration leaves the save itself.
+;; from `kill-emacs-hook' by visiting it and calling `save-buffer'.  That starts
+;; Org mode (the file is .org), runs `find-file-hook', lets the global minor
+;; modes enable themselves and add buffer-local save hooks, makes a backup and
+;; takes a lock: much of the config loads for the first time, during quit.  It
+;; was the largest single item in a restart, 2.1 s.  Switching hooks off one by
+;; one left 750 ms in `basic-save-buffer'; replacing the two calls leaves none
+;; of that machinery, and stays right when another global mode adds a hook.
+;; treemacs writes the same text either way.
 ;;
-;; Saved: ~1.4 s of every restart (treemacs--persist 2128 -> 748 ms).  The
-;; 748 ms left is inside `basic-save-buffer' and not yet explained.
+;; (Not taken: dropping `treemacs--persist' from `kill-emacs-hook' entirely.
+;; treemacs saves on every explicit workspace edit anyway, but then the project
+;; shown at boot would be the last one saved explicitly, not the last one that
+;; `treemacs-project-follow-mode' showed.)
+;;
+;; Saved: ~2.1 s of every restart (treemacs--persist: 2128 -> 3 ms).
 ;;
 ;; Delete when: treemacs writes the file with `write-region'.
 
-(defun perf/treemacs-persist-bare (fn)
-  "Call FN, treemacs's persist, without mode or save hooks on its buffer."
-  (let ((auto-mode-alist nil)
-        (enable-local-variables nil)
-        (find-file-hook nil)
-        (after-change-major-mode-hook nil)
-        (change-major-mode-after-body-hook nil)
-        (before-save-hook nil)
-        (after-save-hook nil))
+(defun perf/treemacs-persist-plain (fn)
+  "Call FN, treemacs's persist, with file visiting and saving made plain."
+  (cl-letf (((symbol-function 'find-file-noselect)
+             (lambda (&rest _) (generate-new-buffer " *treemacs-persist*")))
+            ((symbol-function 'save-buffer)
+             (lambda (&rest _)
+               (write-region nil nil treemacs-persist-file nil 'silent))))
     (funcall fn)))
 
-(advice-add 'treemacs--persist :around #'perf/treemacs-persist-bare)
+(advice-add 'treemacs--persist :around #'perf/treemacs-persist-plain)
+
+;;;; 4. eglot-typescript-preset: set up when eglot loads, not at startup
+;;
+;; What: turn off the package's auto-setup and run its setup from
+;; `with-eval-after-load' eglot.
+;;
+;; Why: its autoloads file defines a setup function and calls it right away
+;; when `after-init-time' is set, which it always is under elpaca (packages
+;; activate after init).  Setup `require's the package and eglot, so eglot,
+;; jsonrpc, flymake and friends loaded on every start: 363 ms, whatever
+;; `:after eglot' on its use-package says.  Its setup only touches eglot's
+;; server list, two eglot advices and `project-find-functions', all needed
+;; only once eglot runs; it is idempotent.  This must be set before elpaca
+;; evaluates the autoloads, hence here.
+;;
+;; Saved: ~360 ms of startup (its autoloads: 363 -> under 1 ms).
+;;
+;; Delete when: the package defers setup to eglot's load itself.
+
+(setq eglot-typescript-preset-auto-setup nil)
+(with-eval-after-load 'eglot
+  (when (fboundp 'eglot-typescript-preset-setup)
+    (eglot-typescript-preset-setup)))
 
 (provide 'init-perf)
 ;;; init-perf.el ends here
