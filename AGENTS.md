@@ -36,7 +36,7 @@ dot prune --dry                # links we own that the envs no longer offer
 dot_adopt.py ~/.config/foo     # move an existing ~/ path into the repo, relink, stage
 dot_adopt.py -n ~/.config/foo  # dry run; --env private-dots for the private repo
 
-update_cached_confs.fish       # regenerate cached `brew shellenv` / `zoxide init` in fish conf.d
+update_cached_confs.fish       # regenerate cached `brew shellenv` / `mise activate --shims` in fish conf.d
 
 llm_sync_models.py             # regenerate simonw `llm`'s model list from llama.cpp's /v1/models (rerun when the served models change)
 
