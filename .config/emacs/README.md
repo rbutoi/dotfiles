@@ -111,11 +111,12 @@ every restart (`init-perf.el`, the one workaround left). The eln-cache
 redirect position in early-init.el also matters.
 
 What's left is mostly the startup hook's members, which any package manager would pay:
-treemacs-start-on-boot ~250–400 ms (much of it waiting on its git-status script), diff-hl
-~60 ms, and about 25 global modes at 5–25 ms each. The floor, a near-empty config with the
-probe, is about 265 ms startup / 459 ms restart, ~190 ms of which is frame and early setup.
-Whatever startup work comes next belongs in `init-perf.el` and applies whatever the
-package manager is. google-this and atomic-chrome now load 1 and 2 s after startup
+diff-hl ~60 ms and about 25 global modes at 5–25 ms each. treemacs (~250–400 ms, much of
+it waiting on its git-status script) opens from an idle timer 2 s after startup since
+3b4a64d: startup 1043 -> 853 ms, restart 1328 -> 1163 ms. The floor, a near-empty config
+with the probe, is about 265 ms startup / 459 ms restart, ~190 ms of which is frame and
+early setup. Prefer a standard setting or use-package keyword for what comes next;
+`init-perf.el` is for what no option covers. google-this and atomic-chrome now load 1 and 2 s after startup
 (`:defer 1`/`:defer 2` in init-ext.el), but that saves only ~15 ms here (within noise):
 elpaca's own recipe menus (elpaca-menu-melpa, elpaca-menu-elpa) require url, which brings
 url, mailcap, auth-source and json with it, and treemacs loads eieio. Only google-this
