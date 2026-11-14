@@ -123,7 +123,8 @@ itself and websocket move out of startup. Under elpaca that url stack can't be a
 ## The package.el experiment (2026-11-13)
 
 The question: Emacs 31 ships use-package and `:vc`, and package.el has package-quickstart.
-Does elpaca still pay its way? Branch `worktree-emacs-no-elpaca` (kept, not merged)
+Does elpaca still pay its way? Branch [`emacs-package-el`](https://github.com/rbutoi/dotfiles/tree/emacs-package-el)
+(kept, not merged; [the whole switch as one diff](https://github.com/rbutoi/dotfiles/compare/143545a4c021ba6b17703d2bf8f90e7f0a7b4248...emacs-package-el))
 replaces it with package.el + package-quickstart + package-vc.
 
 What the switch involved (three commits, a modest diff):
@@ -164,12 +165,18 @@ are now first loaded by a hook member (google-this-mode 47 ms vs 3 ms; atomic-ch
 That measurement predates the `:defer` change for those two (see Performance), which is
 on master but not on the branch. On the branch nothing else requires url (load-history at
 first idle: google-this is its only requirer; atomic-chrome brings websocket and json), so
-the same two lines would take the whole url stack plus websocket out of its startup,
-which master can't do. Estimated, not measured: the branch would then be roughly
-60–90 ms *ahead* of master at startup (url stack ~160 ms in a bare batch Emacs; the two
-hook members were 47 + 74 ms). Only `emacs_bench.py ab -n 10 --restart` after the port
-would confirm it. So the speed case is small rather than absent, about 5% of startup, and
-the decision below doesn't rest on it.
+the same two lines take the whole url stack plus websocket out of its startup, which
+master can't do. That was estimated at 60–90 ms in the branch's favour, and then
+measured (`ab -n 10 --restart`, labels ab-3-A/ab-3-B, branch plus the two lines):
+
+| | master (elpaca) | package.el | paired difference |
+| --- | --- | --- | --- |
+| startup | 1056 ms | 1028 ms | −8 ms, faster in 7/10 |
+| restart | 1315 ms | 1312 ms | +5 ms, faster in 5/10 |
+
+**Level.** The estimate didn't hold; two large pairs (−98, −131 ms) pull the mean but
+not the median. package.el front-loads less (early-init 162 vs 257 ms) and pays it back
+in init.el (169 vs 80 ms), and the rest is the same packages' own startup either way.
 
 What package.el would do better:
 - **Readability, a little.** No bootstrap file, no elpaca-specific syntax, and init runs
@@ -196,16 +203,20 @@ What it would do worse:
   upstream.
 - **Updates: no change.** It freezes the same way, so the batch updater stays either way.
 
-**Decision: stay on elpaca.** The switch buys a little simplicity, a less fragile cache
-and probably a few tens of milliseconds, and costs the lock file, git checkouts, and a
+**Decision: stay on elpaca.** The switch buys a little simplicity and a less fragile
+cache, no measurable speed, and costs the lock file, git checkouts, and a
 fiddly setup on the work laptop. That isn't enough to tip it. Reconsider if:
 - elpaca's menu corruption becomes a regular annoyance;
 - elpaca stops being maintained;
 - or the work laptop's network stops blocking GNU ELPA.
 
 The branch is ready for any of those. To measure it again:
-`emacs_bench.py ab ~/dev/dotfiles/.claude/worktrees/emacs-no-elpaca/.config/emacs`
-(its `elpa/` and `var/` are already populated, gitignored).
+1. check it out in a worktree: `git worktree add ../dotfiles-package-el emacs-package-el`;
+2. give its google-this and atomic-chrome forms in init-ext.el master's `:defer 1` and
+   `:defer 2` (ab-3 ran with them; the branch still has `:hook after-init`);
+3. start it once, `emacs --init-directory ../dotfiles-package-el/.config/emacs`, so
+   package.el installs its packages (on the work laptop, with the setup above);
+4. `emacs_bench.py ab -n 10 --restart ../dotfiles-package-el/.config/emacs`.
 
 One thing found along the way and fixed on master: `(load "early-init-work.el" :noerror)`
 searched only `load-path`, which doesn't include the config dir, so the private early-init
