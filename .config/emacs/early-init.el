@@ -15,6 +15,10 @@
 
 (add-to-list 'load-path (locate-user-emacs-file "lisp/"))
 
+;; All startup/shutdown performance workarounds live in one place, and must be
+;; in effect before elpaca processes its first queue.
+(require 'init-perf)
+
 ;; package manager: Elpaca (https://github.com/progfolio/elpaca)
 (setq load-prefer-newer                t
       package-enable-at-startup        nil
