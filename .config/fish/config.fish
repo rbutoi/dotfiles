@@ -31,7 +31,22 @@ status is-interactive || exit
 # skip the shim's ~35ms of resolving the whole toolset on every call. Programs
 # started from here (tmux, Claude Code) inherit those dirs. The shims stay
 # behind them as a fallback for a dir an upgrade has since removed.
+#
+# Start from a clean slate first. A shell started from another activated shell
+# (every tmux pane: the server keeps the env it was started with) inherits that
+# parent's PATH, __MISE_DIFF and __MISE_ORIG_PATH, and the inherited "original"
+# PATH already holds install dirs and the shims. mise then sees its dirs as in
+# place and leaves the order alone, and on each later rebuild (a cd into a dir
+# with different config) restores that polluted original, so the shims landed at
+# PATH[9], ahead of most tools, and `node`, `rg`, ... all went through them.
+# Dropping every mise dir and the inherited state gives mise the same start as a
+# fresh login; the shims are re-added at the end, which mise's non-aggressive
+# rebuild keeps behind the tools (checked across prompts and cds).
+set -l mise_data ~/.local/share/mise
+set -e __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH
+set -gx PATH (string match -v -- "$mise_data/*" $PATH)
 mise activate fish | source
+fish_add_path --global --append --move --path $mise_data/shims
 
 ############
 # shell UX #
