@@ -1,5 +1,6 @@
 ;;; init.el --- Emacs config  -*- lexical-binding: t; -*-
 
+(require 'init-perf)                    ; first: workarounds that must precede the packages
 (require 'init-emacs)
 (require 'init-fns)
 (require 'init-ui)

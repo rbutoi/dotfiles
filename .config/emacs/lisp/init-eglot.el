@@ -27,11 +27,21 @@
 ;; TypeScript installation"). This makes eglot treat the nearest package.json/tsconfig.json
 ;; directory as the project, but only while eglot looks it up (`eglot-lsp-context'), so
 ;; project.el commands in the same buffers keep the git root. It also prefers the project's own
-;; node_modules/.bin tools over PATH. Default server is typescript-language-server; no setup call
-;; is needed, it hooks into eglot on load. Optional later: `eglot-typescript-preset-rass-tools'
-;; (e.g. biome) combines servers through rassumfrassum.
+;; node_modules/.bin tools over PATH. Default server is typescript-language-server. Optional
+;; later: `eglot-typescript-preset-rass-tools' (e.g. biome) combines servers through rassumfrassum.
+;;
+;; Auto-setup is off and setup runs from :config instead: despite its docs ("when eglot loads"),
+;; the package's autoloads call setup at once whenever `after-init-time' is set, which under
+;; elpaca it always is, so eglot, jsonrpc and flymake loaded on every start (363 ms). The setq
+;; has to precede elpaca evaluating the autoloads, which happens after init.el.
+;; `:demand t' because with `use-package-always-defer', `:after' alone only waits
+;; and never loads the package (the setup used to happen only through the slow
+;; auto-setup above).
+(setq eglot-typescript-preset-auto-setup nil)
 (use-package eglot-typescript-preset
-  :after eglot)
+  :after eglot
+  :demand t
+  :config (eglot-typescript-preset-setup))
 
 (use-package eglot-python-preset
   :disabled
