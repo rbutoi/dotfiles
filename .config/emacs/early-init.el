@@ -28,25 +28,52 @@
 (add-to-list 'load-path (locate-user-emacs-file "lisp/"))
 
 ;; All startup/shutdown performance workarounds live in one place, and must be
-;; in effect before elpaca processes its first queue.
+;; in effect before package.el evaluates the packages' autoloads.
 (require 'init-perf)
 
-;; package manager: Elpaca (https://github.com/progfolio/elpaca)
-(setq load-prefer-newer                t
-      package-enable-at-startup        nil
-      use-package-verbose              nil
-      use-package-always-ensure        t
-      use-package-always-defer         t
+;; Package manager: the built-in package.el, with use-package and package-vc.
+;;
+;; elpaca (2024-04 to 2026-11) is gone because Emacs 31 covers what it was for:
+;; use-package and `:vc' are built in, and package.el resolves dependencies on
+;; its own.  What elpaca cost: its queues ran after init on
+;; every start, evaluating each package's autoloads and use-package body as
+;; interpreted code (~150 ms of its own, plus a recursive walk of big checkouts,
+;; see the history of init-perf.el), and its recipe menus were state that could
+;; go stale ("Unable to determine recipe URL").
+;;
+;; With `package-quickstart', startup reads one precompiled file of every
+;; package's autoloads (var/package-quickstart.el) instead of each package's
+;; own; package.el rewrites it after every install, upgrade and delete.  If it
+;; is ever stale, `M-x package-quickstart-refresh'.
+;;
+;; Packages activate between this file and the first frame, i.e. before init.el,
+;; so `use-package' bodies in init run synchronously with every package already
+;; on `load-path'.  That is why the theme moved from here to init-ui.el: nothing
+;; is activated yet at this point, and auto-dark needs the frame's appearance.
+;;
+;; The archives must stay reachable only for installs and upgrades; nothing
+;; here touches the network at startup.  A host where they are blocked
+;; overrides `package-archives' in early-init-work.el above.
+(setq package-user-dir             (locate-user-emacs-file "elpa/")
+      package-quickstart-file      (locate-user-emacs-file "var/package-quickstart.el")
+      package-quickstart           t
+      load-prefer-newer            t
+      use-package-verbose          nil
+      use-package-always-ensure    t
+      use-package-always-defer     t
       use-package-enable-imenu-support t)
-(load "init-elpaca.el" nil :nomessage)
-(elpaca elpaca-use-package (elpaca-use-package-mode))
+(with-eval-after-load 'package
+  (unless (assoc "melpa" package-archives)
+    (add-to-list 'package-archives '("melpa" . "https://melpa.org/packages/") t)))
 
-(use-package auto-compile
-  :disabled                             ; hmm
-  :custom (auto-compile-display-buffer nil)
-  :init
-  (auto-compile-on-load-mode)
-  (auto-compile-on-save-mode))
+;; Customizations load here, before anything can install a package: an install
+;; saves `package-selected-packages' through Custom, and Custom rewrites the
+;; whole of `custom-file' from what it has loaded, so saving into a custom.el
+;; that was not loaded yet drops every other setting in it.  (It used to load
+;; from no-littering's :config, which under elpaca ran only after the queues.)
+(setq custom-safe-themes t)             ; to be overwitten by custom.el
+(setq custom-file (locate-user-emacs-file "lisp/custom.el"))
+(load custom-file :noerror :nomessage)
 
 ;; UI settings before initial frame is created
 (setq initial-frame-alist               ; frame size and position
@@ -65,11 +92,3 @@
         (ns-appearance . dark)
         ;; (font . "Iosevka-14")))         ; font
         (font . "Ubuntu Mono-15")))         ; font
-(setq custom-safe-themes t)             ; to be overwitten by custom.el
-(use-package batppuccin
-  :init (load-theme 'batppuccin-frappe :no-confirm))
-(use-package auto-dark
-  :custom (auto-dark-themes '((batppuccin-mocha) (batppuccin-frappe)))
-  ;; needs a GUI to poll the appearance; errors out in the batch Emacs that
-  ;; .local/bin/elpaca_update.py runs
-  :init (unless noninteractive (auto-dark-mode)))

@@ -8,16 +8,16 @@
   :hook (dired-load . dired-gitignore-global-mode)
   :general (:keymaps 'dired-mode-map "M-." 'dired-gitignore-global-mode))
 
-(use-package xclip :hook elpaca-after-init) ; {clipboard,mouse} in terminal Emacs
-(add-hook 'elpaca-after-init-hook #'xterm-mouse-mode)
+(use-package xclip :hook after-init) ; {clipboard,mouse} in terminal Emacs
+(add-hook 'after-init-hook #'xterm-mouse-mode)
 
 (use-package ghostel
   :custom
   ;; Fetch the prebuilt native module without the first-use prompt; the
   ;; alternative is building it from source, which needs a pinned zig.
   (ghostel-module-auto-install 'download)
-  ;; Keep the module outside elpaca's build tree: a rebuild there deletes the
-  ;; file while Emacs still has it loaded.
+  ;; Keep the module outside the package's own directory: an upgrade
+  ;; replaces that directory while Emacs still has the module loaded.
   (ghostel-module-directory (no-littering-expand-var-file-name "ghostel/"))
   :general ("<f5>" 'rlr/ghostel-toggle)
   :config
@@ -35,12 +35,12 @@
   (Man-notify-method 'aggressive)
   :general (:keymaps 'Man-mode-map "/" 'isearch-forward-word))
 
-(use-package google-this :hook elpaca-after-init)
+(use-package google-this :hook after-init)
 
 ;; Edit browser textareas in Emacs.  The server has to start from a hook: with
 ;; `use-package-always-defer' nothing loads the package, so a `:config' form
 ;; calling it would never run.
-(use-package atomic-chrome :hook (elpaca-after-init . atomic-chrome-start-server))
+(use-package atomic-chrome :hook (after-init . atomic-chrome-start-server))
 
 
 (provide 'init-ext)

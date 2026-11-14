@@ -1,20 +1,20 @@
 ;;; init-emacs.el --- Better defaults  -*- lexical-binding: t; -*-
 
 (use-package server :ensure nil :demand t ; for emacsclient
-  ;; not from a batch Emacs (.local/bin/elpaca_update.py): it would claim the
+  ;; not from a batch Emacs (.local/bin/emacs_package_update.py): it would claim the
   ;; socket for as long as it runs whenever the interactive Emacs isn't up
   :config (unless (or noninteractive (server-running-p)) (server-start)))
 
-(use-package no-littering ;; :demand t
-					; clean up emacs config dir
+(use-package no-littering              ; clean up emacs config dir
+  ;; Loaded first so every later package finds its state paths under var/.
+  ;; (Under elpaca the first `no-littering-expand-*' call loaded it, from the
+  ;; queue.)  custom.el is loaded in early-init.el; see there for why.
+  :demand t
   :init (setopt no-littering-etc-directory (file-name-concat user-emacs-directory "lisp/"))
   :custom
   (create-lockfiles nil)
-  (elpaca-lock-file (no-littering-expand-etc-file-name "elpaca-lock.el"))
   :config
-  (no-littering-theme-backups)
-  (setopt custom-file (no-littering-expand-etc-file-name "custom.el"))
-  (load custom-file nil :nomessage))
+  (no-littering-theme-backups))
 
 (use-package system-packages)           ; installing system packages from Emacs
 

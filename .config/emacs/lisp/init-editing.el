@@ -1,6 +1,6 @@
 ;;; init-editing.el ---  Editing  -*- lexical-binding: t; -*-
 
-(general-add-hook 'elpaca-after-init-hook
+(general-add-hook 'after-init-hook
                   '(delete-selection-mode ; typing overwrites selection
                     electric-pair-mode    ; automatic ()
                     global-auto-revert-mode))
@@ -63,7 +63,7 @@
   :config
   (treemacs-project-follow-mode))
 (use-package treemacs-magit :after treemacs)
-(add-hook 'elpaca-after-init-hook #'treemacs-start-on-boot)
+(add-hook 'after-init-hook #'treemacs-start-on-boot)
 
 (use-package smartparens
   :general ("M-D" 'sp-splice-sexp)
@@ -84,16 +84,16 @@
   :general ([remap query-replace-regexp] 'vr/query-replace
             [remap query-replace]        'vr/query-replace))
 
-(use-package pcre2el :hook (elpaca-after-init . pcre-mode))
+(use-package pcre2el :hook (after-init . pcre-mode))
 (use-package ialign                     ; interactive align regexp
   :general ("C-x l" 'ialign))           
 
 (use-package ws-butler                  ; automatically trim whitespace
-  :hook   (elpaca-after-init . ws-butler-global-mode)
+  :hook   (after-init . ws-butler-global-mode)
   :custom (ws-butler-keep-whitespace-before-point nil))
 
 (use-package hungry-delete              ; delete consecutive whitespace
-  :hook   (elpaca-after-init . global-hungry-delete-mode)
+  :hook   (after-init . global-hungry-delete-mode)
   :custom (hungry-delete-join-reluctantly t)) ; leave a space between words
 
 (use-package fancy-fill-paragraph       ; better fill-paragraph
@@ -102,7 +102,7 @@
   (add-to-list 'fancy-fill-paragraph-dot-point-prefix "* "))
 
 (use-package so-long-mode :ensure nil   ; huge file support
-  :hook (elpaca-after-init . global-so-long-mode))
+  :hook (after-init . global-so-long-mode))
 
 (use-package visual-fill-column)        ; wrap lines at fill-column
 (use-package olivetti)									; this, but also centered

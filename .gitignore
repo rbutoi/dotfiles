@@ -5,6 +5,13 @@
 # as a whole, so a stray one here would land in the working tree
 .config/git-maintenance/config.local.toml
 
+# Emacs state that package.el and no-littering write into the config dir.  In
+# $HOME that is a real directory beside the linked files, but an Emacs started
+# with --init-directory on a checkout (emacs_bench.py --init-dir) writes here.
+.config/emacs/elpa/
+.config/emacs/var/
+.config/emacs/auto-save-list/
+
 # zsh completion cache. Belongs in $HOME, never here — but something wrote one
 # into this dir once, and `dot` then tried to symlink it over the real ~/.zcompdump
 .zcompdump

@@ -18,8 +18,8 @@
                                       'my/gh-web-searches)))))
 
 ;;; AI
-;; Built in since Emacs 30.  From GNU ELPA, elpaca cloned all of Emacs's
-;; repository for it (374 MB) and walked it on every start.
+;; Built in since Emacs 30.  (From GNU ELPA, elpaca cloned all of Emacs's
+;; repository for it, 374 MB, and walked it on every start.)
 (use-package track-changes :ensure nil)
 (use-package copilot                    ; GitHub Copilot
   :disabled
@@ -53,13 +53,13 @@
                      "C-c C-u" 'string-inflection-cycle))
 
 (use-package auto-highlight-symbol      ; highlight symbols
-  :hook (elpaca-after-init . global-auto-highlight-symbol-mode)
+  :hook (after-init . global-auto-highlight-symbol-mode)
   :config (setq-union ahs-modes '(yaml-mode terraform-mode)))
 
 (use-package rainbow-mode :hook prog-mode) ; #ff7900
 
 (use-package apheleia                   ; auto format
-  :hook (elpaca-after-init . apheleia-global-mode)
+  :hook (after-init . apheleia-global-mode)
   :config
   (dolist (mode '(python-mode python-ts-mode))
     (setf (alist-get mode apheleia-mode-alist) '(ruff ruff-isort))))

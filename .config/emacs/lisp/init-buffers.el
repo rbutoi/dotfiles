@@ -13,17 +13,17 @@
   "s-n"       'make-frame-command
   "s-w"       'delete-frame)
 
-(use-package recentf    :ensure nil :hook elpaca-after-init ; recent files
+(use-package recentf    :ensure nil :hook after-init ; recent files
   :custom
   (find-file-visit-truename  t) ; resolve symlinks so recentf doesn't keep both names
   (recentf-max-saved-items   100)
   (recentf-auto-cleanup      nil)       ; TODO, not at start though
   :config
   (setq-union recentf-exclude
-              (list (locate-user-emacs-file "elpaca/")
+              (list (locate-user-emacs-file "elpa/")
                     (locate-user-emacs-file "var/"))))
-(use-package save-place :ensure nil :hook elpaca-after-init) ; save cursor position in files
-(use-package savehist   :ensure nil :hook elpaca-after-init  ; save minibuffer history across sessions
+(use-package save-place :ensure nil :hook after-init) ; save cursor position in files
+(use-package savehist   :ensure nil :hook after-init  ; save minibuffer history across sessions
   :config
   (setq-union savehist-additional-variables
               '(kill-ring

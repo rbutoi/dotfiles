@@ -2,7 +2,6 @@
 
 (setopt vc-follow-symlinks t)
 
-(elpaca (transient))            ; https://github.com/progfolio/elpaca/issues/343
 (use-package magit              ; git porcelain
   :hook (after-save . magit-after-save-refresh-status)
   :general
@@ -46,7 +45,7 @@
 (use-package majutsu :vc (:url "https://github.com/0WD0/majutsu" :rev :newest))
 
 (use-package diff-hl                    ; margin diff markers
-  :hook (elpaca-after-init . global-diff-hl-mode)
+  :hook (after-init . global-diff-hl-mode)
   :general
   ("C-x v a" 'diff-hl-amend-mode)
   :config

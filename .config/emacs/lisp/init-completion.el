@@ -2,7 +2,7 @@
 
 ;; Minibuffer
 (use-package vertico                    ; VERTical Interactive COmpletion
-  :hook (elpaca-after-init
+  :hook (after-init
          (minibuffer-setup . minibuffer-depth-indicate-mode)
          (minibuffer-setup . vertico-repeat-save)
          (vertico-mode . vertico-multiform-mode))
@@ -32,7 +32,7 @@
             (t                                 posframe))))
 
 (use-package marginalia                 ; annotations for minibuffer completions
-  :hook elpaca-after-init)
+  :hook after-init)
 
 (use-package orderless                  ; space-separated completion style
   :custom (completion-styles '(orderless basic)))
@@ -100,8 +100,8 @@
             "C-x C-q" 'wgrep-change-to-wgrep-mode)) ; dired-style
 
 (use-package corfu                      ; inline completions
-  :hook ((elpaca-after-init . global-corfu-mode)
-         (elpaca-after-init . global-completion-preview-mode)
+  :hook ((after-init . global-corfu-mode)
+         (after-init . global-completion-preview-mode)
          (global-corfu-mode . corfu-popupinfo-mode))
   :custom (corfu-auto t))
 (use-package cape                       ; capf extensions
