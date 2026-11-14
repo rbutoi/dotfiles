@@ -8,7 +8,7 @@ from pathlib import Path
 # --- Configuration ---
 # Adjust these paths if your setup differs
 HOME = Path.home()
-REPO_DIR = HOME / ".config/emacs/elpaca/sources"
+REPO_DIR = HOME / ".config/emacs/elpa"  # package.el installs; elpaca/sources before 2026-11
 CUSTOM_FILE = HOME / ".config/emacs/lisp/custom.el"
 
 # The marker that separates the auto-generated code from your manual footer
