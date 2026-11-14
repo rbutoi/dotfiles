@@ -39,9 +39,9 @@ always-defer would never run.
 4. **after-init-hook → `elpaca-process-queues`**: elpaca resolves each order's recipe,
    finds the already-built package, adds it to `load-path`, evaluates its autoloads and
    then the `use-package` body. This is where the theme loads, and so on.
-5. **`elpaca-after-init-hook`**: the global modes (vertico, corfu, diff-hl, treemacs
-   on boot, recentf, savehist, …). This, not elpaca itself, is most of the remaining
-   startup time.
+5. **`elpaca-after-init-hook`**: the global modes (vertico, corfu, diff-hl, recentf,
+   savehist, …). This, not elpaca itself, is most of the remaining startup time.
+   treemacs opens from an idle timer 2 s later (init-editing.el), off the startup path.
 6. `emacs-startup-hook`, `window-setup-hook`, then idle.
 
 So under elpaca *nothing a package provides exists while init.el runs*. Order inside

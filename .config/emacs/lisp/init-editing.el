@@ -52,18 +52,28 @@
   :general ("C-," 'goto-last-change))
 
 (use-package treemacs                   ; side panel file tree
-  :ensure t
-  ;; :defer t
   :general
   (  "C-S-M-SPC" 'treemacs)
   ("C-x C-M-SPC" 'treemacs)             ; cli
   :custom
   (treemacs-eldoc-display 'detailed)
   (treemacs--project-follow-delay 0.1)
+  :init
+  ;; Open the sidebar after 2 s idle rather than with the first frame: loading
+  ;; treemacs and waiting on its git/directory scan was ~170 ms of every start
+  ;; and restart.  Not from :config (`:defer 2'): that runs on any load, so
+  ;; pressing the key early would open it there and then toggle it shut.
+  (unless noninteractive                ; not in elpaca_update.py's batch Emacs
+    (run-with-idle-timer 2 nil #'my/treemacs-start-unless-open))
   :config
   (treemacs-project-follow-mode))
+
+(defun my/treemacs-start-unless-open ()
+  "`treemacs-start-on-boot', unless the sidebar was opened already."
+  (unless (and (fboundp 'treemacs-current-visibility)
+               (eq (treemacs-current-visibility) 'visible))
+    (treemacs-start-on-boot)))
 (use-package treemacs-magit :after treemacs)
-(add-hook 'elpaca-after-init-hook #'treemacs-start-on-boot)
 
 (use-package smartparens
   :general ("M-D" 'sp-splice-sexp)
