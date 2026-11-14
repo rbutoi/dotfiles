@@ -24,3 +24,11 @@ benchmarks
 # uv projects for the larger `.local/bin` commands. Each is run through a launcher there that finds
 # it by resolving its own symlink back into this repo, so nothing in `tools` belongs in $HOME.
 tools
+
+# Untracked byproducts that `dot` would otherwise link, since it walks the tree,
+# not git's index. Claude Code creates .claude/worktrees for agent worktrees in
+# this repo; a link at ~/.claude/worktrees would hand every other repo's sessions
+# this repo's worktree dir. __pycache__ appears beside the .local/bin scripts
+# whenever one is imported (emacs_bench's tests do).
+worktrees
+__pycache__
