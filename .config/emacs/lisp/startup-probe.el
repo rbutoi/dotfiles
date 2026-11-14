@@ -147,6 +147,8 @@ signalled, because the probe is loaded before anything that can fail."
                                  bench--swallowed))))
                 '((name . bench--guard)))))
 (add-hook 'elpaca-after-init-hook #'bench--atomic-chrome-guard -200)
+;; package.el: the server starts from `after-init-hook' itself.
+(add-hook 'after-init-hook #'bench--atomic-chrome-guard -200)
 
 ;; Files queued for native compilation: no up-to-date eln existed for them.
 ;; Queued is not compiled: a file with a `no-native-compile' cookie is handed
