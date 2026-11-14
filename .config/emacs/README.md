@@ -123,7 +123,8 @@ itself and websocket move out of startup. Under elpaca that url stack can't be a
 ## The package.el experiment (2026-11-13)
 
 The question: Emacs 31 ships use-package and `:vc`, and package.el has package-quickstart.
-Does elpaca still pay its way? Branch `worktree-emacs-no-elpaca` (kept, not merged)
+Does elpaca still pay its way? Branch [`emacs-package-el`](https://github.com/rbutoi/dotfiles/tree/emacs-package-el)
+(kept, not merged; [the whole switch as one diff](https://github.com/rbutoi/dotfiles/compare/143545a4c021ba6b17703d2bf8f90e7f0a7b4248...emacs-package-el))
 replaces it with package.el + package-quickstart + package-vc.
 
 What the switch involved (three commits, a modest diff):
@@ -210,8 +211,12 @@ fiddly setup on the work laptop. That isn't enough to tip it. Reconsider if:
 - or the work laptop's network stops blocking GNU ELPA.
 
 The branch is ready for any of those. To measure it again:
-`emacs_bench.py ab ~/dev/dotfiles/.claude/worktrees/emacs-no-elpaca/.config/emacs`
-(its `elpa/` and `var/` are already populated, gitignored).
+1. check it out in a worktree: `git worktree add ../dotfiles-package-el emacs-package-el`;
+2. give its google-this and atomic-chrome forms in init-ext.el master's `:defer 1` and
+   `:defer 2` (ab-3 ran with them; the branch still has `:hook after-init`);
+3. start it once, `emacs --init-directory ../dotfiles-package-el/.config/emacs`, so
+   package.el installs its packages (on the work laptop, with the setup above);
+4. `emacs_bench.py ab -n 10 --restart ../dotfiles-package-el/.config/emacs`.
 
 One thing found along the way and fixed on master: `(load "early-init-work.el" :noerror)`
 searched only `load-path`, which doesn't include the config dir, so the private early-init
