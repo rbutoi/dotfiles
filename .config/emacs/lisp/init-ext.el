@@ -35,12 +35,14 @@
   (Man-notify-method 'aggressive)
   :general (:keymaps 'Man-mode-map "/" 'isearch-forward-word))
 
-(use-package google-this :hook (perf/idle . google-this-mode)) ; see init-perf.el
+;; Not needed the moment Emacs starts (and it loads url, eieio, auth-source):
+;; load it from an idle timer a second in.
+(use-package google-this :defer 1 :config (google-this-mode))
 
-;; Edit browser textareas in Emacs.  The server has to start from a hook: with
-;; `use-package-always-defer' nothing loads the package, so a `:config' form
-;; calling it would never run.  `perf/idle': see init-perf.el.
-(use-package atomic-chrome :hook (perf/idle . atomic-chrome-start-server))
+;; Edit browser textareas in Emacs.  With `use-package-always-defer' nothing
+;; would load the package, so a bare `:config' would never run; `:defer 2'
+;; loads it from an idle timer two seconds in, and the server starts then.
+(use-package atomic-chrome :defer 2 :config (atomic-chrome-start-server))
 
 
 (provide 'init-ext)
