@@ -11,6 +11,7 @@
                                           # subprocesses, elpaca's evals
     emacs_bench.py profile --functions elpaca   # ... and time every elpaca* function
     emacs_bench.py compare baseline after # per-metric diff, flagged if outside noise
+    emacs_bench.py ab <worktree>/.config/emacs   # this config vs another, interleaved run by run
     emacs_bench.py list
 
 The loop for tuning the config: `run --label before`, change something,
@@ -269,9 +270,12 @@ class Runner:
         except KeyboardInterrupt:
             print("interrupted", file=sys.stderr)
         finally:
-            self.stop_current()
-            shutil.rmtree(self.tmp, ignore_errors=True)
+            self.close()
         return runs
+
+    def close(self) -> None:
+        self.stop_current()
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
 
 def marks(r: dict) -> dict[str, float]:
@@ -377,9 +381,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"restored {restore_state(snap)} state file(s) rewritten by the real shutdown")
     if not runs:
         return 1
-    cols = summarize(runs)
     print()
-    print_table(cols)
+    print_table(summarize(runs))
 
     kill: dict[str, list[float]] = {}
     for r in runs:
@@ -397,19 +400,67 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"  {secs * 1000:8.1f}  {f[:100]}")
     print_notes(runs)
 
-    git = git_info(runner.init_dir or EMACS_DIR.resolve())
-    label = args.label or f"{dt.datetime.now():%Y%m%d-%H%M%S}-{fmt_rev(git)}"
+    save_result(args.label, runner, runs, args)
+    return 0
+
+
+def save_result(label: str | None, runner: Runner, runs: list[dict], args: argparse.Namespace) -> dict:
+    # ~/.config/emacs is a directory of links, not a checkout: its revision is this repo's
+    git = git_info(runner.init_dir or REPO)
+    label = label or f"{dt.datetime.now():%Y%m%d-%H%M%S}-{fmt_rev(git)}"
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out = RESULTS_DIR / f"{label}.json"
     first = runs[0]["a"]
-    out.write_text(json.dumps({
+    result = {
         "label": label, "date": dt.datetime.now().isoformat(timespec="seconds"),
         "init_dir": str(runner.init_dir) if runner.init_dir else None,
         "emacs": first["emacs-version"], "git": git, "launch": args.launch,
         "window_system": first["window-system"], "loadavg": os.getloadavg()[0],
-        "metrics": cols,
-    }, indent=1))
-    print(f"\nsaved {out}")
+        "metrics": summarize(runs),
+    }
+    out.write_text(json.dumps(result, indent=1))
+    print(f"saved {out}")
+    return result
+
+
+def cmd_ab(args: argparse.Namespace) -> int:
+    """Interleave two configs run by run (A B A B ...), so load drift over the
+    minutes a benchmark takes lands on both alike.  Back-to-back `run`s on a
+    busy machine came out 137 ms apart with 281 ms of spread."""
+    if args.functions:
+        sys.exit("emacs_bench: ab is for timing; profile each config separately")
+    runners = {"A": Runner(argparse.Namespace(**{**vars(args), "init_dir": args.init_dir}), profile=False),
+               "B": Runner(argparse.Namespace(**{**vars(args), "init_dir": args.b}), profile=False)}
+    for tag, r in runners.items():
+        print(f"{tag}: {r.init_dir or EMACS_DIR}")
+    print(f"emacs_bench: leaving {len(runners['A'].protected)} running Emacs process(es) alone; "
+          f"load average {os.getloadavg()[0]:.2f}; {args.warmup} warmup + {args.runs} timed run(s) each, interleaved")
+    snaps = [snapshot_state(r.init_dir or EMACS_DIR) for r in runners.values()] if args.restart else []
+    runs: dict[str, list[dict]] = {"A": [], "B": []}
+    try:
+        for i in range(args.warmup + args.runs):
+            line = []
+            for tag, runner in runners.items():
+                if r := runner.one(i, args.restart):
+                    line.append(f"{tag} {metrics(r)['startup']:.0f}")
+                    if i >= args.warmup:
+                        runs[tag].append(r)
+            print(f"  {'warmup' if i < args.warmup else f'{i - args.warmup + 1}/{args.runs}':>7}: "
+                  + ", ".join(line) + " ms")
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+    finally:
+        for r in runners.values():
+            r.close()
+        for snap in snaps:
+            restore_state(snap)
+    if not (runs["A"] and runs["B"]):
+        return 1
+    base = args.label or f"{dt.datetime.now():%Y%m%d-%H%M%S}-ab"
+    a = save_result(f"{base}-A", runners["A"], runs["A"], args)
+    b = save_result(f"{base}-B", runners["B"], runs["B"], args)
+    print()
+    compare(a, b)
     return 0
 
 
@@ -483,8 +534,12 @@ def cmd_profile(args: argparse.Namespace) -> int:
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
-    a = json.loads((RESULTS_DIR / f"{args.a}.json").read_text())
-    b = json.loads((RESULTS_DIR / f"{args.b}.json").read_text())
+    compare(json.loads((RESULTS_DIR / f"{args.a}.json").read_text()),
+            json.loads((RESULTS_DIR / f"{args.b}.json").read_text()))
+    return 0
+
+
+def compare(a: dict, b: dict) -> None:
     for tag, d in (("A", a), ("B", b)):
         print(f"{tag} {d['label']}  ({fmt_rev(d['git'])}, load {d['loadavg']:.1f})")
     print(f"\n{'metric':36} {'A med':>8} {'B med':>8} {'diff':>8} {'%':>7}  verdict")
@@ -499,7 +554,6 @@ def cmd_compare(args: argparse.Namespace) -> int:
         pct = diff / sa["median"] * 100 if sa["median"] else 0
         verdict = "within noise" if t < 2 else ("faster" if diff < 0 else "SLOWER")
         print(f"{k:36} {sa['median']:8.0f} {sb['median']:8.0f} {diff:+8.0f} {pct:+6.1f}%  {verdict}")
-    return 0
 
 
 def cmd_list(_: argparse.Namespace) -> int:
@@ -542,6 +596,13 @@ def main() -> int:
     common(p, 3)
     p.add_argument("--top", type=int, default=20)
     p.set_defaults(fn=cmd_profile)
+
+    p = sub.add_parser("ab", help="time two configs interleaved run by run, then compare")
+    common(p, 10)
+    p.add_argument("b", metavar="B_INIT_DIR", help="config directory B (A is --init-dir, default ~/.config/emacs)")
+    p.add_argument("--restart", action="store_true", help="also time a real restart-emacs")
+    p.add_argument("--label", help="saved as LABEL-A and LABEL-B (default: timestamp)")
+    p.set_defaults(fn=cmd_ab)
 
     p = sub.add_parser("compare", help="diff two saved results")
     p.add_argument("a")
