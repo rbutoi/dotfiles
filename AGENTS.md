@@ -44,7 +44,8 @@ elpaca_update.py               # update all Elpaca packages in a headless Emacs,
 elpaca_update.py --restart now|never   # restart without asking / don't touch the running Emacs
 
 emacs_bench.py run [--restart] --label X   # time startup (and a real restart-emacs) in fresh instances; the live Emacs is left alone
-emacs_bench.py profile [--functions elpaca]   # where startup goes; emacs_bench.py compare A B for before/after
+emacs_bench.py ab <worktree>/.config/emacs   # judge a change: this config vs another, interleaved run by run
+emacs_bench.py profile [--functions elpaca] [--restart]   # where startup (and shutdown) time goes
 
 git_maintenance_tick.py --status       # background fetch/maintenance: what's scheduled, what's stale
 git_maintenance_tick.py --dry-run

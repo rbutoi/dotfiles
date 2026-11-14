@@ -10,13 +10,17 @@
     emacs_bench.py profile                # where the time goes: files, hooks, packages,
                                           # subprocesses, elpaca's evals
     emacs_bench.py profile --functions elpaca   # ... and time every elpaca* function
+    emacs_bench.py profile --restart      # ... and what shutdown does
     emacs_bench.py compare baseline after # per-metric diff, flagged if outside noise
     emacs_bench.py ab <worktree>/.config/emacs   # this config vs another, interleaved run by run
     emacs_bench.py list
 
-The loop for tuning the config: `run --label before`, change something,
-`run --label after`, `compare before after`.  Workarounds that come out of it
-go in .config/emacs/lisp/init-perf.el, with the numbers.
+To judge a change, put it in a worktree and `ab <worktree>/.config/emacs`:
+interleaving the two configs run by run is what survives a busy machine
+(back-to-back `run`s came out 137 ms apart on noise alone).  `run --label` and
+`compare` are for a baseline kept over time.  Prefer a standard setting or
+use-package keyword for the fix; what no option covers goes in
+.config/emacs/lisp/init-perf.el, with the numbers.
 
 What it measures
 ----------------
@@ -60,10 +64,13 @@ Choices worth knowing
   async native-compile or a busy daemon will show as noise. The `compare`
   verdict uses a Welch t-statistic so a difference inside the noise says so.
 - The first start after a config change is slow (eln cache, disk cache); the
-  warmup run absorbs that. `profile` mode adds advice to `load`, the startup
-  hooks and (with --functions) every matching function, so its totals are
-  inflated; use it to rank things, not to time them. For the same reason
-  `run --functions` needs `--profile`: it must not leak into saved timings.
+  warmup run absorbs that. `profile` adds advice to `load`, the startup hooks
+  and (with --functions) every matching function, so its totals are inflated;
+  use it to rank things, not to time them. That is also why only `run` and `ab`
+  save results, and why profiling lives in `profile` alone.
+- A --restart run waits for 3 idle seconds before restarting, past the
+  config's `:defer` timers, so the shutdown measured is that of a session with
+  everything loaded, not one cut short at the first idle.
 - A file added to .config/emacs but not yet linked into ~ (`dotup`) is
   invisible to the instances, and if early-init.el requires it the config does
   not load at all, so the script refuses to start until it is linked.
@@ -184,7 +191,7 @@ class Runner:
             sys.exit("emacs_bench: not linked into ~ yet, run `dotup` first:\n  " + "\n  ".join(missing))
         self.args = args
         self.profile = profile
-        self.functions = getattr(args, "functions", None) or ""  # run/profile only
+        self.functions = getattr(args, "functions", None) or ""  # profile only
         self.app = Path(args.app)
         self.tmp = Path(tempfile.mkdtemp(prefix="emacs-bench-"))
         self.probe = like.probe if like else self.compile_probe()
@@ -266,13 +273,13 @@ class Runner:
             return None
         run = {"t0": t0, "a": read_json(Path(f"{prefix}.a.json")) if restart else result}
         if restart:
-            kh = read_json(Path(f"{prefix}.kill-hooks.json")) or {}
+            kill = read_json(Path(f"{prefix}.kill.json")) or {}
             run.update(b=result,
-                       restart_called=read_float(Path(f"{prefix}.restart")),
-                       hooks_start=read_float(Path(f"{prefix}.hooks-start")),
-                       hooks_end=read_float(Path(f"{prefix}.hooks-end")),
-                       kill_hooks=kh.get("hooks", []), kill_loads=kh.get("loads", []),
-                       kill_fns=kh.get("fns", []))
+                       restart_called=kill.get("restart-called"),
+                       hooks_start=kill.get("hooks-start"),
+                       hooks_end=kill.get("hooks-end"),
+                       kill_hooks=kill.get("hooks", []), kill_loads=kill.get("loads", []),
+                       kill_fns=kill.get("fns", []))
         return run
 
     def stop_current(self) -> None:
@@ -407,9 +414,7 @@ def fmt_rev(git: dict) -> str:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    if args.functions and not args.profile:
-        sys.exit("emacs_bench: --functions instruments every matching function; it needs --profile")
-    runner = Runner(args, profile=args.profile, init_dir=args.init_dir)
+    runner = Runner(args, profile=False, init_dir=args.init_dir)
     print_header(runner, args, "")
 
     def report(tag: str, done: dict[str, dict]) -> None:
@@ -424,24 +429,31 @@ def cmd_run(args: argparse.Namespace) -> int:
     print()
     print_table(cols)
 
+    print_shutdown(runs, args)
+    print_notes(runs)
+
+    save_result(runner, cols, runs[0]["a"], args.label)
+    return 0
+
+
+def print_shutdown(runs: list[dict], args: argparse.Namespace, limit: int = 12) -> None:
+    """What --restart runs recorded about shutdown: each kill-emacs-hook
+    function, and in profile runs the functions and files it got to."""
     kill: dict[str, list[float]] = {}
     for r in runs:
         for fn, secs in r.get("kill_hooks", []):
             kill.setdefault(fn, []).append(secs * 1000)
     if kill:
         print("\nshutdown hook functions (kill-emacs-hook), median ms:")
-        for fn, v in sorted(kill.items(), key=lambda x: -statistics.median(x[1]))[:8]:
+        for fn, v in sorted(kill.items(), key=lambda x: -statistics.median(x[1]))[:limit]:
             print(f"  {statistics.median(v):8.1f}  {fn}")
     if kf := runs[0].get("kill_fns"):
-        print_fn_table(f"functions starting with {args.functions} called during shutdown, first run:", kf, 12)
+        print_fn_table(f"functions starting with {getattr(args, 'functions', '')} called during shutdown,"
+                       " first run:", kf, limit)
     if kl := runs[0].get("kill_loads"):
         print("\nfiles loaded during shutdown, first run, by self time:")
-        for f, secs in sorted(kl, key=lambda x: -x[1])[:12]:
+        for f, secs in sorted(kl, key=lambda x: -x[1])[:limit]:
             print(f"  {secs * 1000:8.1f}  {f[:100]}")
-    print_notes(runs)
-
-    save_result(runner, cols, runs[0]["a"], args.label)
-    return 0
 
 
 def timestamp() -> str:
@@ -458,7 +470,7 @@ def save_result(runner: Runner, cols: dict[str, list[float]], first: dict, label
         "label": label, "date": dt.datetime.now().isoformat(timespec="seconds"),
         "init_dir": str(runner.init_dir) if runner.init_dir else None,
         "emacs": first["emacs-version"], "git": git, "launch": runner.args.launch,
-        "window_system": first["window-system"], "loadavg": os.getloadavg()[0],
+        "loadavg": os.getloadavg()[0],
         "metrics": cols,
     }
     out.write_text(json.dumps(result, indent=1))
@@ -512,7 +524,7 @@ def median_by(items: list[tuple[str, float]], runs: int) -> list[tuple[str, floa
 def cmd_profile(args: argparse.Namespace) -> int:
     runner = Runner(args, profile=True, init_dir=args.init_dir)
     print(f"emacs_bench: profiling with {args.runs} run(s); totals are inflated by the instrumentation")
-    runs = collect({"": runner}, args, False)[""]
+    runs = collect({"": runner}, args, args.restart)[""]
     if not runs:
         return 1
     n = len(runs)
@@ -549,11 +561,12 @@ def cmd_profile(args: argparse.Namespace) -> int:
             print(f"  {secs * 1000:8.1f} ms  ({length} subforms)  {label}")
 
     top("slowest files by self time (excludes files they load)",
-        median_by([(l[0], l[2]) for r in runs for l in r["a"]["loads"]], n))
+        median_by([(l[0], l[1]) for r in runs for l in r["a"]["loads"]], n))
     top("slowest startup-hook functions (inclusive)",
         median_by([(f"{h[1]}  [{h[0]}]", h[2]) for r in runs for h in r["a"]["hooks"]], n))
     top("use-package declarations by time in :preface/:init/:config",
         median_by([(u[0], u[1]) for r in runs for u in r["a"]["use-package"]], n))
+    print_shutdown(runs, args, args.top)
     print_notes(runs)
     return 0
 
@@ -611,18 +624,15 @@ def main() -> int:
     common(p, 10)
     p.add_argument("--restart", action="store_true", help="also time a real restart-emacs")
     p.add_argument("--label", help="name for the saved result (default: timestamp + git rev)")
-    p.add_argument("--profile", action="store_true",
-                   help="also load tracking etc. (slower; for finding things, e.g. what shutdown loads)")
-    p.add_argument("--functions", metavar="PREFIX[,PREFIX]",
-                   help="with --profile: time every function with these name prefixes, at startup"
-                        " and in shutdown with --restart")
     p.set_defaults(fn=cmd_run)
 
     p = sub.add_parser("profile", help="break startup down by file, hook and package")
     common(p, 3)
     p.add_argument("--top", type=int, default=20)
     p.add_argument("--functions", metavar="PREFIX[,PREFIX]",
-                   help="time every function with these name prefixes, e.g. elpaca")
+                   help="time every function with these name prefixes, e.g. elpaca"
+                        " (at startup, and in shutdown with --restart)")
+    p.add_argument("--restart", action="store_true", help="also profile a real restart-emacs's shutdown")
     p.set_defaults(fn=cmd_profile)
 
     p = sub.add_parser("ab", help="time two configs interleaved run by run, then compare")

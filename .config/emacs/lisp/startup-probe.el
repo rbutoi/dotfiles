@@ -21,8 +21,9 @@
 ;;                          inclusive and self.  (The sampling profiler is no use
 ;;                          here: its SIGPROF timer yields one sample in this macOS
 ;;                          GUI build, and `elp' only has inclusive times.)
-;;   EMACS_BENCH_RESTART    "1": once idle, call `restart-emacs' for real and
-;;                          measure the second process too
+;;   EMACS_BENCH_RESTART    "1": once idle (and past the config's `:defer'
+;;                          timers), call `restart-emacs' for real and measure
+;;                          the second process too
 ;;
 ;; Startup ends at "idle": elpaca has built and activated every package and run
 ;; `elpaca-after-init-hook', `window-setup-hook' has run, and Emacs has reached
@@ -50,7 +51,7 @@
 (defvar bench--marks nil "[NAME EPOCH-SECONDS] at each phase boundary, newest first.")
 (defvar bench--swallowed nil "Errors the probe suppressed, for the report.")
 (defvar bench--hook-times nil "[HOOK FUNCTION SECONDS] for each timed hook function.")
-(defvar bench--loads nil "[FILE INCLUSIVE SELF] for each `load'.")
+(defvar bench--loads nil "[FILE SELF-SECONDS] for each `load'.")
 (defvar bench--procs nil "[COMMAND SECONDS SYNC] for each subprocess started.")
 (defvar bench--evals nil "[LABEL SECONDS LENGTH] for each `eval' in elpaca's queue finalizer.")
 (defvar bench--native-queued nil "Files handed to the async native compiler.")
@@ -76,9 +77,6 @@ Nothing is written without EMACS_BENCH_OUT, so loading the probe by hand
           (coding-system-for-write 'utf-8))
       (write-region string nil tmp nil 'silent)
       (rename-file tmp file t))))
-
-(defun bench--write-time (suffix)
-  (bench--write (bench--file suffix) (format "%.6f" (float-time))))
 
 (defun bench--self-timed (stack fn record)
   "Call FN, then RECORD with its inclusive and self seconds; return FN's value.
@@ -135,9 +133,10 @@ signalled, because the probe is loaded before anything that can fail."
       (bench--exit))))
 (add-hook 'emacs-startup-hook #'bench--check-init 100)
 
-;; atomic-chrome binds fixed ports the live Emacs already holds.  Advice on a
-;; function not yet defined (or still an autoload) applies once it is, whichever
-;; hook (elpaca's or `after-init-hook') ends up starting the server.
+;; atomic-chrome binds fixed ports the live Emacs may hold.  Its server starts
+;; from a `:defer 2' timer, which a --restart run waits out (to shut down a
+;; session like a real one), so the bind can clash.  Advice on a function not
+;; yet defined (or still an autoload) applies once it is.
 (advice-add 'atomic-chrome-start-server :around
             (lambda (orig &rest args)
               (condition-case err (apply orig args)
@@ -267,18 +266,9 @@ interpreted code, in `elpaca--finalize-queue'; time each of those forms."
                               bench--evals)))))
                 '((name . bench--run-hooks)))))
 
-(defun bench--fn-instrument-after-load (file)
-  "Rescan after loading a FILE whose name has a requested prefix, so a package
-first loaded by a hook (treemacs, from `elpaca-after-init-hook') is timed too.
-Only then: a full symbol scan on every load would cost seconds."
-  (let ((name (file-name-nondirectory file)))
-    (when (seq-some (lambda (p) (string-prefix-p p name)) bench--fn-prefixes)
-      (bench--fn-instrument))))
-
 (when bench--fn-prefixes
   (bench--fn-instrument)
-  (add-hook 'after-load-functions #'bench--fn-instrument-after-load)
-  (with-eval-after-load 'elpaca (bench--instrument-finalize-evals)))
+  (add-hook 'after-load-functions #'bench--fn-instrument-after-load))
 
 ;;;; Profiling (EMACS_BENCH_PROFILE)
 
@@ -328,6 +318,7 @@ hook starts: C walks the list it found."
 
 (when bench--profile
   (setq use-package-compute-statistics t)
+  (with-eval-after-load 'elpaca (bench--instrument-finalize-evals))
   ;; Every subprocess started during startup.  A synchronous one blocks Emacs
   ;; but does not show up as Lisp time anywhere else.
   (advice-add 'call-process :around #'bench--log-sync-proc)
@@ -342,7 +333,8 @@ hook starts: C walks the list it found."
                 (bench--self-timed
                  'bench--load-stack (lambda () (apply orig file args))
                  (lambda (incl self)
-                   (push (vector (format "%s" file) incl self) bench--loads)))))
+                   (ignore incl)
+                   (push (vector (format "%s" file) self) bench--loads)))))
   (advice-add 'run-hooks :around #'bench--run-hooks-timed))
 
 ;;;; Results
@@ -386,23 +378,27 @@ hook starts: C walks the list it found."
 
 ;;;; Restart: time the real shutdown hooks and the real `restart-emacs'
 
+(defvar bench--restart-called nil)
+(defvar bench--hooks-start nil)
+
 (defun bench--kill-hooks-start ()
   ;; From here on, report what shutdown does, not startup (already written).
   (clrhash bench--fn-stats)
   (setq bench--hook-times nil
-        bench--loads nil)
-  (bench--write-time ".hooks-start"))
+        bench--loads nil
+        bench--hooks-start (float-time)))
 
 (defun bench--kill-hooks-end ()
-  (bench--write-time ".hooks-end")
-  (bench--write (bench--file ".kill-hooks.json")
-                (json-serialize
-                 (list :hooks (vconcat (mapcar (lambda (h) (vector (aref h 1) (aref h 2)))
-                                               bench--hook-times))
-                       :fns (vconcat (bench--fn-report))
-                       ;; files loaded during shutdown (profile mode only)
-                       :loads (vconcat (mapcar (lambda (l) (vector (aref l 0) (aref l 2)))
-                                               bench--loads))))))
+  (let ((end (float-time)))
+    (bench--write (bench--file ".kill.json")
+                  (json-serialize
+                   (list :restart-called bench--restart-called
+                         :hooks-start bench--hooks-start
+                         :hooks-end end
+                         :hooks (vconcat (mapcar (lambda (h) (vector (aref h 1) (aref h 2)))
+                                                 bench--hook-times))
+                         :fns (vconcat (bench--fn-report))
+                         :loads (vconcat bench--loads))))))  ; profile mode only
 
 (defun bench--finish ()
   (bench--mark 'idle)
@@ -410,13 +406,15 @@ hook starts: C walks the list it found."
   (let ((stage (if (file-exists-p (bench--file ".a.json")) "b" "a")))
     (bench--write (bench--file (concat "." stage ".json")) (json-serialize (bench--result)))
     (if (and bench--restart (equal stage "a"))
-        (run-at-time 0.5 nil (lambda ()
-                               ;; wrap the real members first, then bracket them
-                               (bench--wrap-hook 'kill-emacs-hook)
-                               (add-hook 'kill-emacs-hook #'bench--kill-hooks-start -100)
-                               (add-hook 'kill-emacs-hook #'bench--kill-hooks-end 100)
-                               (bench--write-time ".restart")
-                               (restart-emacs)))
+        ;; After 3 s idle: past the config's `:defer 1'/`:defer 2' timers, so
+        ;; the shutdown measured is that of a session with them loaded.
+        (run-with-idle-timer 3 nil (lambda ()
+                                     ;; wrap the real members first, then bracket them
+                                     (bench--wrap-hook 'kill-emacs-hook)
+                                     (add-hook 'kill-emacs-hook #'bench--kill-hooks-start -100)
+                                     (add-hook 'kill-emacs-hook #'bench--kill-hooks-end 100)
+                                     (setq bench--restart-called (float-time))
+                                     (restart-emacs)))
       (run-at-time 0 nil #'bench--exit))))
 
 (provide 'startup-probe)
