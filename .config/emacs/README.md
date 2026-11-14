@@ -38,7 +38,7 @@ always-defer would never run.
    elpaca's use-package integration turns each form into a queued order.
 4. **after-init-hook → `elpaca-process-queues`**: elpaca resolves each order's recipe,
    finds the already-built package, adds it to `load-path`, evaluates its autoloads and
-   then the `use-package` body. This is where the theme loads, auto-dark starts, and so on.
+   then the `use-package` body. This is where the theme loads, and so on.
 5. **`elpaca-after-init-hook`**: the global modes (vertico, corfu, diff-hl, treemacs
    on boot, recentf, savehist, …). This, not elpaca itself, is most of the remaining
    startup time.
@@ -46,9 +46,9 @@ always-defer would never run.
 
 So under elpaca *nothing a package provides exists while init.el runs*. Order inside
 init.el matters less than you'd think, and order relative to the queue matters more. Two
-consequences already hit: the theme only worked without a safety prompt because auto-dark
-ran from the queue while `custom-safe-themes` was still `t`, before custom.el replaced
-it; and `eglot-typescript-preset`'s autoloads ran its setup immediately because
+consequences already hit: the theme loads from the queue, after custom.el could have
+replaced `custom-safe-themes` (hence `load-theme`'s `:no-confirm`); and
+`eglot-typescript-preset`'s autoloads ran its setup immediately because
 `after-init-time` was always set by then.
 
 ## Why elpaca
@@ -103,10 +103,11 @@ Numbers, medians, M-series laptop, Emacs 31.1, ~130 packages, native compilation
 | before tuning | 1839 ms | 4538 ms |
 | after `init-perf.el` (label perf-2) | 1102 ms | 1327 ms |
 
-Where the savings came from (`init-perf.el`): cmake-mode `:main` ~320 ms; auto-dark
-reading `ns-system-appearance` instead of an AppleScript call ~320 ms; eglot-typescript-preset
-set up on eglot's load instead of at startup ~360 ms; treemacs writing its 68-byte state
-file plainly instead of visiting it as Org at quit ~2.1 s of every restart. The eln-cache
+Where the savings came from: cmake-mode `:main` ~320 ms; auto-dark's AppleScript call to
+System Events ~320 ms (first worked around, then auto-dark removed and the theme fixed);
+eglot-typescript-preset set up on eglot's load instead of at startup ~360 ms; treemacs
+writing its 68-byte state file plainly instead of visiting it as Org at quit ~2.1 s of
+every restart (`init-perf.el`, the one workaround left). The eln-cache
 redirect position in early-init.el also matters.
 
 What's left is mostly the startup hook's members, which any package manager would pay:
