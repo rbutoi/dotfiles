@@ -6,7 +6,9 @@
 # switch to PATH mode below. This line is exactly what `mise activate fish --shims`
 # prints, written out because running mise to get it cost 13-50ms per shell (it is a
 # large binary, and on this endpoint-scanned Mac exec time swings with system load).
-fish_add_path --global --move --path ~/.local/share/mise/shims
+set -l mise_data ~/.local/share/mise
+set -q MISE_DATA_DIR; and set mise_data $MISE_DATA_DIR
+fish_add_path --global --move --path $mise_data/shims
 
 fish_add_path -g ~/.local/bin
 
@@ -32,17 +34,14 @@ status is-interactive || exit
 # started from here (tmux, Claude Code) inherit those dirs. The shims stay
 # behind them as a fallback for a dir an upgrade has since removed.
 #
-# Start from a clean slate first. A shell started from another activated shell
-# (every tmux pane: the server keeps the env it was started with) inherits that
-# parent's PATH, __MISE_DIFF and __MISE_ORIG_PATH, and the inherited "original"
-# PATH already holds install dirs and the shims. mise then sees its dirs as in
-# place and leaves the order alone, and on each later rebuild (a cd into a dir
-# with different config) restores that polluted original, so the shims landed at
-# PATH[9], ahead of most tools, and `node`, `rg`, ... all went through them.
-# Dropping every mise dir and the inherited state gives mise the same start as a
-# fresh login; the shims are re-added at the end, which mise's non-aggressive
-# rebuild keeps behind the tools (checked across prompts and cds).
-set -l mise_data ~/.local/share/mise
+# Start from a clean slate. A shell started from an activated one (every tmux
+# pane) inherits a __MISE_ORIG_PATH that already holds install dirs and the
+# shims; mise rebuilds PATH from it on every cd, so the shims stayed ahead of
+# most tools. Clearing the inherited state and every path under the mise data
+# dir (a prefix match: nothing else lives there) gives mise a fresh login's
+# start, and the shims re-added at the end stay behind the tools.
+# activate_aggressive is not the fix: it would also put tools ahead of
+# ~/.local/bin and Homebrew.
 set -e __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH
 set -gx PATH (string match -v -- "$mise_data/*" $PATH)
 mise activate fish | source
