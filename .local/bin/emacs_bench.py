@@ -76,6 +76,7 @@ import datetime as dt
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import statistics
@@ -90,6 +91,8 @@ PROBE = REPO / ".config/emacs/lisp/startup-probe.el"
 RESULTS_DIR = Path.home() / ".cache" / "emacs-bench"
 DEFAULT_APP = Path("/Applications/Emacs.app")
 EMACS_DIR = Path.home() / ".config" / "emacs"
+# dotfiler's CLI (AGENTS.md); not looked up on PATH, where `dot` may be Graphviz's
+DOT = Path.home() / "dev/dotfiler/bin/dot"
 # The one server socket the probe's `server-name` creates.
 SOCKET = Path(os.environ.get("TMPDIR", "/tmp")) / f"emacs{os.getuid()}" / "emacs-bench"
 # Files the real shutdown hooks rewrite; snapshotted around --restart runs.
@@ -130,11 +133,18 @@ def stop(pid: int, protected: set[int]) -> None:
 
 
 def unlinked_config_files() -> list[str]:
-    """Files in the repo's .config/emacs with no counterpart in ~/.config/emacs."""
-    out = subprocess.run(
-        ["git", "-C", str(REPO), "ls-files", "--cached", "--others", "--exclude-standard",
-         ".config/emacs"], capture_output=True, text=True).stdout.split()
-    return [rel for rel in out if (REPO / rel).exists() and not (Path.home() / rel).exists()]
+    """Files dotfiler would still link into ~/.config/emacs: added to the repo,
+    not yet `dotup`ed.  Asked of dot itself (a dry run, ~0.4 s) rather than
+    worked out from `git ls-files`: dotfiler never links some files on purpose
+    (readme.* among its defaults, plus .dotignore), and a check that expects
+    them fails every run once the repo has one (.config/emacs/README.md did)."""
+    if not DOT.exists():
+        return []
+    r = subprocess.run([str(DOT), "update", "--skip-pull", "--dry"], capture_output=True, text=True)
+    out = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)  # dot logs to stderr, in colour
+    return [m.group(1).removeprefix(str(Path.home()) + "/")
+            for m in re.finditer(r"from\s+(\S+) to \S+ will be created", out)
+            if m.group(1).startswith(f"{EMACS_DIR}/")]
 
 
 def snapshot_state(emacs_dir: Path) -> dict[Path, bytes]:
