@@ -40,8 +40,9 @@
 ;; `directory-files' at the top of the source dir and, failing that, a recursive
 ;; walk of the *entire* checkout, in Lisp, on every start.  Two packages here
 ;; live inside a huge repository: cmake-mode inside CMake's own (261 MB, 36k
-;; files; the walk alone was ~310 ms) and track-changes inside a clone of Emacs
-;; itself.  Declaring `:main' makes elpaca skip the walk.
+;; files; the walk alone was ~310 ms).  Declaring `:main' makes elpaca skip the
+;; walk.  (track-changes, which lived inside a clone of Emacs itself, was the
+;; other; it now comes built in, see init-programming.el.)
 ;;
 ;; Why a list and not a rule derived from the recipe's `:files': MELPA's
 ;; default `:files' includes "lisp/*.el" for every package, so a subdirectory
@@ -52,16 +53,13 @@
 ;; 327 -> 9 ms).
 ;;
 ;; Delete when: elpaca searches only the recipe's files, or caches the answer
-;; across sessions.  The track-changes entry can go sooner: Emacs 31 ships
-;; track-changes, and its only user here (copilot) is disabled, so
-;; `:ensure nil' on it in init-programming.el would drop the Emacs clone too.
+;; across sessions.
 ;;
 ;; To find the next one: `emacs_bench.py profile --functions elpaca' and look
 ;; at `elpaca--directory-files-recursively'.
 
 (defvar perf/elpaca-main-files
-  '(("cmake-mode"    . "Auxiliary/cmake-mode.el")
-    ("track-changes" . "lisp/emacs-lisp/track-changes.el"))
+  '(("cmake-mode" . "Auxiliary/cmake-mode.el"))
   "Alist of elpaca package name to its main file, relative to the source dir.")
 
 (defun perf/elpaca-main-file (recipe)
