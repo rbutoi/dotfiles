@@ -341,11 +341,13 @@ def print_fn_table(title: str, rows: list[list], limit: int) -> None:
         print(f"  {self_ * 1000:8.1f} {incl * 1000:8.1f} {calls:6d}  {name}")
 
 
-def git_info() -> dict:
+def git_info(where: Path = REPO) -> dict:
+    """Revision of the config measured: this repo, or the --init-dir's own
+    checkout (a worktree on another branch)."""
     def g(*a):
-        return subprocess.run(["git", "-C", str(REPO), *a], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["git", "-C", str(where), *a], capture_output=True, text=True).stdout.strip()
     return {"rev": g("rev-parse", "--short", "HEAD"),
-            "dirty": bool(g("status", "--porcelain", "--", ".config/emacs"))}
+            "dirty": bool(g("status", "--porcelain", "--", "."))}
 
 
 def fmt_rev(git: dict) -> str:
@@ -395,7 +397,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"  {secs * 1000:8.1f}  {f[:100]}")
     print_notes(runs)
 
-    git = git_info()
+    git = git_info(runner.init_dir or EMACS_DIR.resolve())
     label = args.label or f"{dt.datetime.now():%Y%m%d-%H%M%S}-{fmt_rev(git)}"
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out = RESULTS_DIR / f"{label}.json"

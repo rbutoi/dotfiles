@@ -272,20 +272,39 @@ Only then: a full symbol scan on every load would cost seconds."
 
 ;;;; Profiling (EMACS_BENCH_PROFILE)
 
+(defun bench--timed-call (hook f &rest args)
+  "Call F with ARGS, recording its time as a member of HOOK."
+  (let ((t0 (float-time)))
+    (unwind-protect (apply f args)
+      (push (vector (symbol-name hook) (string-limit (format "%S" f) 70) (- (float-time) t0))
+            bench--hook-times))))
+
 (defun bench--run-hook-timed (orig hook &rest args)
-  "Run a startup HOOK member by member, timing each call.
+  "Run `elpaca-after-init-hook' member by member, timing each call.
 Advice on the members instead undercounts: a member that is still an
 autoload stub has its package loaded outside the advice."
-  (if (or args (not (memq hook '(after-init-hook emacs-startup-hook window-setup-hook
-                                                 elpaca-after-init-hook))))
+  (if (or args (not (eq hook 'elpaca-after-init-hook)))
       (apply orig hook args)
     (dolist (f (default-value hook))
-      (unless (eq f t)
-        (let ((t0 (float-time)))
-          (unwind-protect (funcall f)
-            (push (vector (symbol-name hook) (string-limit (format "%S" f) 70)
-                          (- (float-time) t0))
-                  bench--hook-times)))))))
+      (unless (eq f t) (bench--timed-call hook f)))))
+
+(defvar bench--wrapped (make-hash-table :test 'eq) "Timing wrappers already on a hook.")
+
+(defun bench--wrap-startup-hooks (&rest _)
+  "Replace each member of the hooks startup runs after init.el by a timed
+wrapper.  Advice on `run-hooks' cannot do this: preloaded native code
+calls it directly.  So this runs after each init file loads, when the
+members are in place and the hooks are about to run.  (Profile runs only: a
+member that removes itself from the hook by name no longer finds itself.)"
+  (dolist (hook '(after-init-hook emacs-startup-hook window-setup-hook))
+    (set-default hook
+                 (mapcar (lambda (f)
+                           (if (or (eq f t) (gethash f bench--wrapped))
+                               f
+                             (let ((w (apply-partially #'bench--timed-call hook f)))
+                               (puthash w t bench--wrapped)
+                               w)))
+                         (default-value hook)))))
 
 (defun bench--time-hook (hook)
   "Wrap every named function on HOOK in timing advice.  Only for
@@ -328,7 +347,8 @@ autoload stub has its package loaded outside the advice."
                  'bench--load-stack (lambda () (apply orig file args))
                  (lambda (incl self)
                    (push (vector (format "%s" file) incl self) bench--loads)))))
-  (advice-add 'run-hooks :around #'bench--run-hook-timed))
+  (advice-add 'run-hooks :around #'bench--run-hook-timed)
+  (advice-add 'startup--load-user-init-file :after #'bench--wrap-startup-hooks))
 
 ;;;; Results
 
