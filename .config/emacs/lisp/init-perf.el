@@ -24,8 +24,8 @@
 ;;
 ;; The tuning of 2026-11-13 as a whole (emacs_bench.py compare baseline perf-2):
 ;; startup 1839 -> 1102 ms, restart 4538 -> 1327 ms (shutdown hooks 2435 ->
-;; 55 ms).  Besides the two sections below, it was standard settings, each
-;; commented where it lives:
+;; 55 ms).  Besides the section below, it was standard settings, each commented
+;; where it lives, and one package dropped:
 ;;  - init-langs.el: cmake-mode's `:ensure (:main ...)', so elpaca does not
 ;;    walk CMake's whole repository for its main file (~320 ms);
 ;;  - init-eglot.el: eglot-typescript-preset's auto-setup off and setup in
@@ -35,40 +35,13 @@
 ;;    (~15 ms under elpaca, whose menu code loads url anyway; 47 + 74 ms under
 ;;    package.el);
 ;;  - early-init.el: the eln-cache redirect moved above everything compiled
-;;    (elpaca had been native-compiling its own files on every start).
+;;    (elpaca had been native-compiling its own files on every start);
+;;  - auto-dark removed, the theme fixed: it asked System Events by AppleScript
+;;    at every start (~300 ms) to choose between two shades of one theme.
 
 ;;; Code:
 
-;;;; 1. auto-dark: ask Emacs for the system appearance, not System Events
-;;
-;; What: make `auto-dark--is-dark-mode-ns' read `ns-system-appearance'.
-;;
-;; Why: on macOS auto-dark decides light or dark at startup by running an
-;; AppleScript ("tell application System Events to ... dark mode") in-process.
-;; That call alone took ~300 ms, on the main thread, before the first frame is
-;; usable.  Emacs already tracks the appearance natively and keeps it current
-;; (auto-dark itself listens to `ns-system-appearance-change-functions' for
-;; changes; only this initial check goes through AppleScript).  No setting
-;; covers it: `auto-dark-detection-method' offers applescript, osascript, dbus
-;; and others, none reading `ns-system-appearance'.  Checked: same answer as
-;; the AppleScript.  The original is still the fallback when the variable is
-;; nil.
-;;
-;; Saved: ~320 ms of startup (auto-dark's use-package :init: 332 -> 14 ms).
-;;
-;; Delete when: auto-dark reads `ns-system-appearance' itself.  If this advice
-;; silently stops matching (the function is private), the 300 ms comes back:
-;; `emacs_bench.py profile' lists auto-dark near the top again.
-
-(defun perf/auto-dark-ns-appearance (orig)
-  "Answer `auto-dark--is-dark-mode-ns' from `ns-system-appearance' when set."
-  (if (and (boundp 'ns-system-appearance) ns-system-appearance)
-      (eq ns-system-appearance 'dark)
-    (funcall orig)))
-
-(advice-add 'auto-dark--is-dark-mode-ns :around #'perf/auto-dark-ns-appearance)
-
-;;;; 2. treemacs: write its workspace file instead of visiting it
+;;;; treemacs: write its workspace file instead of visiting it
 ;;
 ;; What: while `treemacs--persist' runs, `find-file-noselect' returns a plain
 ;; buffer and `save-buffer' is a `write-region' of it.

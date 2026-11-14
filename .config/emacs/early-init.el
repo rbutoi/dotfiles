@@ -63,10 +63,5 @@
         ;; (font . "Iosevka-14")))         ; font
         (font . "Ubuntu Mono-15")))         ; font
 (setq custom-safe-themes t)             ; to be overwitten by custom.el
-(use-package batppuccin
+(use-package batppuccin                 ; one theme, not switched with macOS's appearance
   :init (load-theme 'batppuccin-frappe :no-confirm))
-(use-package auto-dark
-  :custom (auto-dark-themes '((batppuccin-mocha) (batppuccin-frappe)))
-  ;; needs a GUI to poll the appearance; errors out in the batch Emacs that
-  ;; .local/bin/elpaca_update.py runs
-  :init (unless noninteractive (auto-dark-mode)))

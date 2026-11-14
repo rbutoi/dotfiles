@@ -21,8 +21,7 @@
 ;; - `elpaca-after-init-hook' never fires, because the init files are loaded
 ;;   after startup has already finished (the queues are not "init" queues).
 ;; The exceptions are `:demand'/`:init' code with process-wide effects, which
-;; is guarded with `noninteractive' in the config itself (`server-start',
-;; `auto-dark-mode').  A new `:demand t' package that opens a port or takes a
+;; is guarded with `noninteractive' in the config itself (`server-start').  A new `:demand t' package that opens a port or takes a
 ;; socket needs the same guard.
 ;;
 ;; On the way out `kill-emacs-hook' is bypassed as a second line of defence:
