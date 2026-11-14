@@ -5,7 +5,10 @@
 (when-let* ((probe (getenv "EMACS_STARTUP_PROBE")))
   (load probe nil :nomessage))
 
-(load "early-init-work.el" :noerror :nomessage)
+;; Machine-specific settings from private-dots.  By full path: early-init.el
+;; runs before this directory is on `load-path', so a bare name was never found
+;; (and :noerror hid that).
+(load (locate-user-emacs-file "early-init-work.el") :noerror :nomessage)
 
 ;; https://github.com/emacscollective/no-littering#native-compilation-cache
 ;; First, before anything compiled is loaded: a file loaded before the redirect
