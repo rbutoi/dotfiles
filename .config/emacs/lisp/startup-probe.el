@@ -12,8 +12,8 @@
 ;;
 ;;   EMACS_BENCH_OUT        path prefix; results go to <prefix>.a.json (and
 ;;                          .b.json after a restart), the pid to <prefix>.pid
-;;   EMACS_BENCH_PROFILE    "1": also record per-file load times, per-function
-;;                          time in the startup hooks, use-package statistics and
+;;   EMACS_BENCH_PROFILE    "1": also record per-file load times, the time of
+;;                          each function on the startup hooks, use-package statistics and
 ;;                          subprocesses (slower, so profile runs are for finding
 ;;                          things, not for timing them)
 ;;   EMACS_BENCH_FUNCTIONS  comma-separated function-name prefixes (say
@@ -235,18 +235,56 @@ interpreted code, in `elpaca--finalize-queue'; time each of those forms."
                     (apply orig form args)
                   (let ((bench--in-finalize nil))
                     (bench--time-eval orig form args))))
-              '((name . bench--eval))))
+              '((name . bench--eval)))
+  ;; The finalizer also runs hooks (`elpaca-after-init-hook' among them);
+  ;; time those by name, so its self time adds up.
+  (dolist (runner '(run-hooks run-hook-with-args))
+    (advice-add runner :around
+                (lambda (orig hook &rest args)
+                  (if (not bench--in-finalize)
+                      (apply orig hook args)
+                    (let ((bench--in-finalize nil) (t0 (float-time)))
+                      (unwind-protect (apply orig hook args)
+                        (push (vector (format "hook: %s" hook) (- (float-time) t0) 0)
+                              bench--evals)))))
+                '((name . bench--run-hooks)))))
+
+(defun bench--fn-instrument-after-load (file)
+  "Rescan after loading a FILE whose name has a requested prefix, so a package
+first loaded by a hook (treemacs, from `elpaca-after-init-hook') is timed too.
+Only then: a full symbol scan on every load would cost seconds."
+  (let ((name (file-name-nondirectory file)))
+    (when (seq-some (lambda (p) (string-prefix-p p name)) bench--fn-prefixes)
+      (bench--fn-instrument))))
 
 (when bench--fn-prefixes
   (with-eval-after-load 'elpaca
     (bench--fn-instrument)
     (bench--instrument-finalize-evals))
-  (add-hook 'after-init-hook #'bench--fn-instrument -100))
+  (add-hook 'after-init-hook #'bench--fn-instrument -100)
+  (add-hook 'after-load-functions #'bench--fn-instrument-after-load))
 
 ;;;; Profiling (EMACS_BENCH_PROFILE)
 
+(defun bench--run-hook-timed (orig hook &rest args)
+  "Run a startup HOOK member by member, timing each call.
+Advice on the members instead undercounts: a member that is still an
+autoload stub has its package loaded outside the advice."
+  (if (or args (not (memq hook '(after-init-hook emacs-startup-hook window-setup-hook
+                                                 elpaca-after-init-hook))))
+      (apply orig hook args)
+    (dolist (f (default-value hook))
+      (unless (eq f t)
+        (let ((t0 (float-time)))
+          (unwind-protect (funcall f)
+            (push (vector (symbol-name hook) (string-limit (format "%S" f) 70)
+                          (- (float-time) t0))
+                  bench--hook-times)))))))
+
 (defun bench--time-hook (hook)
-  "Wrap every symbol on HOOK in advice that records how long it takes."
+  "Wrap every named function on HOOK in timing advice.  Only for
+`kill-emacs-hook', which C runs directly, out of reach of advice on
+`run-hooks'."
   (dolist (fn (default-value hook))
     (when (and (symbolp fn) fn (not (eq fn t)))
       (advice-add fn :around
@@ -284,10 +322,7 @@ interpreted code, in `elpaca--finalize-queue'; time each of those forms."
                  'bench--load-stack (lambda () (apply orig file args))
                  (lambda (incl self)
                    (push (vector (format "%s" file) incl self) bench--loads)))))
-  (dolist (hook '(after-init-hook emacs-startup-hook window-setup-hook
-                  elpaca-after-init-hook))
-    ;; first on the hook, so everything added during init is already there
-    (add-hook hook (apply-partially #'bench--time-hook hook) -100)))
+  (advice-add 'run-hooks :around #'bench--run-hook-timed))
 
 ;;;; Results
 
@@ -326,7 +361,9 @@ interpreted code, in `elpaca--finalize-queue'; time each of those forms."
    :procs (vconcat (reverse bench--procs))
    :loads (vconcat bench--loads)
    :hooks (vconcat bench--hook-times)
-   :use-package (vconcat (bench--use-package-times))))
+   :use-package (vconcat (bench--use-package-times))
+   ;; every feature loaded by idle (profile mode): what startup pulled in
+   :features (if bench--profile (vconcat (mapcar #'symbol-name features)) [])))
 
 ;;;; Restart: time the real shutdown hooks and the real `restart-emacs'
 
