@@ -128,7 +128,7 @@ def stop(pid: int, protected: set[int]) -> None:
         time.sleep(0.05)
 
 
-def unlinked_config_files() -> list[str]:
+def unlinked_config_files() -> list[str]:  # only for the default ~/.config/emacs
     """Files in the repo's .config/emacs with no counterpart in ~/.config/emacs."""
     out = subprocess.run(
         ["git", "-C", str(REPO), "ls-files", "--cached", "--others", "--exclude-standard",
@@ -136,8 +136,8 @@ def unlinked_config_files() -> list[str]:
     return [rel for rel in out if (REPO / rel).exists() and not (Path.home() / rel).exists()]
 
 
-def snapshot_state() -> dict[Path, bytes]:
-    return {p: p.read_bytes() for g in STATE_GLOBS for p in EMACS_DIR.glob(g) if p.is_file()}
+def snapshot_state(emacs_dir: Path) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for g in STATE_GLOBS for p in emacs_dir.glob(g) if p.is_file()}
 
 
 def restore_state(snap: dict[Path, bytes]) -> int:
@@ -163,7 +163,8 @@ def read_float(path: Path) -> float | None:
 
 class Runner:
     def __init__(self, args: argparse.Namespace, profile: bool):
-        if missing := unlinked_config_files():
+        self.init_dir = Path(args.init_dir).expanduser().resolve() if args.init_dir else None
+        if not self.init_dir and (missing := unlinked_config_files()):
             sys.exit("emacs_bench: not linked into ~ yet, run `dotup` first:\n  " + "\n  ".join(missing))
         self.args = args
         self.profile = profile
@@ -197,12 +198,17 @@ class Runner:
             cmd = ["open", "-g", "-n", "-a", str(self.app), "--stdout", log, "--stderr", log]
             for k, v in env.items():
                 cmd += ["--env", f"{k}={v}"]
-            subprocess.run(cmd + ["--args"], check=True, env=env)
+            subprocess.run(cmd + ["--args", *self.emacs_args()], check=True, env=env)
         else:
             with open(log, "w") as f:
-                subprocess.Popen([str(self.app / "Contents/MacOS/Emacs")], env=env,
+                subprocess.Popen([str(self.app / "Contents/MacOS/Emacs"), *self.emacs_args()], env=env,
                                  stdout=f, stderr=f, start_new_session=True)
         return t0
+
+    def emacs_args(self) -> list[str]:
+        # `restart-emacs' re-executes with the same arguments, so a restart
+        # stays on the same config directory.
+        return ["--init-directory", str(self.init_dir)] if self.init_dir else []
 
     def one(self, i: int, restart: bool) -> dict | None:
         prefix = self.tmp / f"run{i}"
@@ -280,8 +286,13 @@ def metrics(run: dict) -> dict[str, float]:
         "startup": (m["idle"] - b) * 1000,
         "  early-init": (m["user-init-start"] - b) * 1000,
         "  init.el": (m["after-init"] - m["user-init-start"]) * 1000,
-        "  elpaca queues + its hooks": (m["elpaca-ready"] - m["after-init"]) * 1000,
-        "  startup hooks, to idle": (m["idle"] - m["elpaca-ready"]) * 1000,
+    }
+    if "elpaca-ready" in m:
+        out["  elpaca queues + its hooks"] = (m["elpaca-ready"] - m["after-init"]) * 1000
+        out["  startup hooks, to idle"] = (m["idle"] - m["elpaca-ready"]) * 1000
+    else:  # no elpaca: packages activate before init.el, hooks run after it
+        out["  after-init to idle"] = (m["idle"] - m["after-init"]) * 1000
+    out |= {
         "gc": a["gc-seconds"] * 1000,
         "launch (spawn -> before-init)": (b - run["t0"]) * 1000,
     }
@@ -356,7 +367,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         extra = f", restart {ms['RESTART total']:.0f} ms" if "RESTART total" in ms else ""
         print(f"  {tag:>7}: startup {ms['startup']:.0f} ms{extra}")
 
-    snap = snapshot_state() if args.restart else {}
+    snap = snapshot_state(runner.init_dir or EMACS_DIR) if args.restart else {}
     try:
         runs = runner.collect(args.restart, report)
     finally:
@@ -391,6 +402,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     first = runs[0]["a"]
     out.write_text(json.dumps({
         "label": label, "date": dt.datetime.now().isoformat(timespec="seconds"),
+        "init_dir": str(runner.init_dir) if runner.init_dir else None,
         "emacs": first["emacs-version"], "git": git, "launch": args.launch,
         "window_system": first["window-system"], "loadavg": os.getloadavg()[0],
         "metrics": cols,
@@ -509,6 +521,9 @@ def main() -> int:
         p.add_argument("--launch", choices=["open", "exec"], default="open",
                        help="open: background, no focus steal (default); exec: exact wall time, steals focus")
         p.add_argument("--timeout", type=float, default=90, help="seconds to wait for a run")
+        p.add_argument("--init-dir", metavar="DIR",
+                       help="config directory to start (Emacs's --init-directory), e.g. a"
+                            " worktree's .config/emacs; default ~/.config/emacs")
         p.add_argument("--functions", metavar="PREFIX[,PREFIX]",
                        help="time every function with these name prefixes, e.g. elpaca"
                             " (at startup, and in shutdown with --restart)")

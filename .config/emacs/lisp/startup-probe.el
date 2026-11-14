@@ -112,8 +112,10 @@ into its caller (which is what `elp' does, and why it is no use here)."
 (defun bench--maybe-finish ()
   "Finish at the first timer after both `elpaca-after-init-hook' and
 `window-setup-hook' have run, whichever order they come in.  With nothing to
-build, elpaca finishes inside `after-init-hook', before the startup hooks."
-  (when (and (bench--marked-p "elpaca-ready") (bench--marked-p "window-setup"))
+build, elpaca finishes inside `after-init-hook', before the startup hooks.
+A config without elpaca (package.el) finishes after `window-setup-hook'."
+  (when (and (bench--marked-p "window-setup")
+             (or (bench--marked-p "elpaca-ready") (not (featurep 'elpaca))))
     (run-at-time 0 nil #'bench--finish)))
 
 (defun bench--exit ()
@@ -124,12 +126,14 @@ build, elpaca finishes inside `after-init-hook', before the startup hooks."
   "Exit at once if the config failed to load, instead of leaving a broken
 window on screen until the driver's timeout.  Runs even when early-init.el
 signalled, because the probe is loaded before anything that can fail."
-  (when (or init-file-had-error (not (featurep 'elpaca)))
-    (bench--write (bench--file ".error")
-                  (if-let* ((buf (get-buffer "*Warnings*")))
-                      (with-current-buffer buf (buffer-string))
-                    "init failed (no *Warnings* buffer)"))
-    (bench--exit)))
+  (let ((warnings (when-let* ((buf (get-buffer "*Warnings*")))
+                    (with-current-buffer buf (buffer-string)))))
+    ;; `init-file-had-error' covers init.el; an error in early-init.el only
+    ;; shows as this warning.
+    (when (or init-file-had-error
+              (and warnings (string-match-p "error occurred while loading" warnings)))
+      (bench--write (bench--file ".error") (or warnings "init failed"))
+      (bench--exit))))
 (add-hook 'emacs-startup-hook #'bench--check-init 100)
 
 ;; atomic-chrome binds fixed ports the live Emacs already holds.
