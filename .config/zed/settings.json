@@ -53,6 +53,7 @@
         "metrics": true
     },
     "project_panel": {
+        "dock": "left",
         "hide_gitignore": true
     },
     "minimap": {

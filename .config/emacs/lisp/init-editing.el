@@ -59,7 +59,7 @@
   ("C-x C-M-SPC" 'treemacs)             ; cli
   :custom
   (treemacs-eldoc-display 'detailed)
-  (treemacs--project-follow-delay 0.3)
+  (treemacs--project-follow-delay 0.1)
   :config
   (treemacs-project-follow-mode))
 (use-package treemacs-magit :after treemacs)
