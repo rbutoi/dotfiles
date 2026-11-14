@@ -3,8 +3,10 @@
 #########
 
 # Shims for non-interactive fish (scripts, `fish -c`); interactive shells
-# switch to PATH mode below.
-mise activate fish --shims | source
+# switch to PATH mode below. This line is exactly what `mise activate fish --shims`
+# prints, written out because running mise to get it cost 13-50ms per shell (it is a
+# large binary, and on this endpoint-scanned Mac exec time swings with system load).
+fish_add_path --global --move --path ~/.local/share/mise/shims
 
 fish_add_path -g ~/.local/bin
 
