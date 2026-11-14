@@ -11,10 +11,11 @@
 (load (locate-user-emacs-file "early-init-work.el") :noerror :nomessage)
 
 ;; https://github.com/emacscollective/no-littering#native-compilation-cache
-;; First, before anything compiled is loaded: a file loaded before the redirect
-;; is looked up in the default eln-cache/, misses, and is native-compiled again
-;; (into var/eln-cache/) on every start.  elpaca's own four files were, each
-;; time, when this sat below the elpaca bootstrap.
+;; Before anything native-compiled is loaded (the two files above load as
+;; source): a file loaded before the redirect is looked up in the default
+;; eln-cache/, misses, and is native-compiled again (into var/eln-cache/) on
+;; every start.  elpaca's own four files were, each time, when this sat below
+;; the elpaca bootstrap.
 (startup-redirect-eln-cache
  (convert-standard-filename
   (expand-file-name  "var/eln-cache/" user-emacs-directory)))
@@ -26,10 +27,6 @@
             (setq gc-cons-threshold my/original-gc-cons-threshold)))
 
 (add-to-list 'load-path (locate-user-emacs-file "lisp/"))
-
-;; All startup/shutdown performance workarounds live in one place, and must be
-;; in effect before elpaca processes its first queue.
-(require 'init-perf)
 
 ;; package manager: Elpaca (https://github.com/progfolio/elpaca)
 (setq load-prefer-newer                t

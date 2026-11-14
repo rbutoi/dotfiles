@@ -2,80 +2,44 @@
 
 ;;; Commentary:
 
-;; Every workaround whose only purpose is to make Emacs start, restart or quit
-;; faster lives in this file, and nowhere else.  If a package behaves oddly
-;; after an update, look here first.  Required from early-init.el, because some
-;; of these must be in place before elpaca processes its first queue.
+;; Overrides of upstream behaviour whose only purpose is to make Emacs start,
+;; restart or quit faster: advice on package internals that can silently stop
+;; matching after an update.  If a package behaves oddly after an update, look
+;; here first.  Required first from init.el, before any package is configured.
 ;;
 ;; Rules for adding one:
-;;  - Measure it first with `.local/bin/emacs_bench.py' (`run --restart', and
-;;    `profile --functions elpaca' to find things), and write the measured
+;;  - Prefer a standard setting or use-package keyword in the package's own
+;;    form; this file is for what no option covers.  (Listed at the end of
+;;    this commentary, so they are still found from here.)
+;;  - Measure it first with `.local/bin/emacs_bench.py' (`ab' to compare, and
+;;    `profile --functions PREFIX' to find things), and write the measured
 ;;    saving in its section.  A workaround without a number is a guess.
 ;;  - Say what the upstream behaviour is, why it is slow, and when this can be
 ;;    deleted, so it does not outlive the problem.
-;;  - Keep it a named function or a documented block, not a bare lambda
-;;    spread over a use-package form.
+;;  - Keep it a named function or a documented block.
 ;;
 ;; Numbers are medians from emacs_bench.py on the M-series laptop, macOS GUI,
 ;; Emacs 31.1, 130-odd elpaca packages, native compilation on.  Startup is
 ;; process start to idle; restart is `restart-emacs' to the new process idle.
 ;;
-;; All of it together, plus the eln-cache fix in early-init.el, 2026-11-13
-;; (emacs_bench.py compare baseline perf-2): startup 1839 -> 1102 ms, restart
-;; 4538 -> 1327 ms (shutdown hooks 2435 -> 55 ms).
-;;
-;; What is *not* here: `gc-cons-threshold' during startup, and the eln-cache
-;; redirect at the top of early-init.el (not a workaround, but its position
-;; matters: below the elpaca bootstrap it made elpaca native-compile its own
-;; files on every start).  Also not here: plain `:defer N' on
-;; packages not needed the moment Emacs starts (google-this and atomic-chrome
-;; in init-ext.el), which is ordinary use-package.  Under elpaca that saves
-;; ~15 ms, since elpaca's menu code loads url at startup anyway; under
-;; package.el the two cost 47 and 74 ms.
+;; The tuning of 2026-11-13 as a whole (emacs_bench.py compare baseline perf-2):
+;; startup 1839 -> 1102 ms, restart 4538 -> 1327 ms (shutdown hooks 2435 ->
+;; 55 ms).  Besides the two sections below, it was standard settings, each
+;; commented where it lives:
+;;  - init-langs.el: cmake-mode's `:ensure (:main ...)', so elpaca does not
+;;    walk CMake's whole repository for its main file (~320 ms);
+;;  - init-eglot.el: eglot-typescript-preset's auto-setup off and setup in
+;;    `:config', so its autoloads do not load eglot at startup (~360 ms);
+;;  - init-programming.el: track-changes built in, not cloned with all of Emacs;
+;;  - init-ext.el: `:defer 1'/`:defer 2' for google-this and atomic-chrome
+;;    (~15 ms under elpaca, whose menu code loads url anyway; 47 + 74 ms under
+;;    package.el);
+;;  - early-init.el: the eln-cache redirect moved above everything compiled
+;;    (elpaca had been native-compiling its own files on every start).
 
 ;;; Code:
 
-;;;; 1. Tell elpaca where a package's main file is
-;;
-;; What: `elpaca-recipe-functions' supplies `:main' for packages whose main
-;; file is not at the top of their repository.
-;;
-;; Why: elpaca finds a package's main file (to read Package-Requires) with
-;; `directory-files' at the top of the source dir and, failing that, a recursive
-;; walk of the *entire* checkout, in Lisp, on every start.  cmake-mode lives
-;; inside a huge repository, CMake's own (261 MB, 36k files; the walk alone was
-;; ~310 ms).  Declaring `:main' makes elpaca skip the walk.  (track-changes,
-;; which lived inside a clone of Emacs itself, was the other; it now comes built
-;; in, see init-programming.el.)
-;;
-;; Why a list and not a rule derived from the recipe's `:files': MELPA's
-;; default `:files' includes "lisp/*.el" for every package, so a subdirectory
-;; in `:files' says nothing about where the main file is.  Only the checkout
-;; does, and looking there is the walk this avoids.
-;;
-;; Saved: ~320 ms of startup (elpaca--directory-files-recursively, self time:
-;; 327 -> 9 ms).
-;;
-;; Delete when: elpaca searches only the recipe's files, or caches the answer
-;; across sessions.
-;;
-;; To find the next one: `emacs_bench.py profile --functions elpaca' and look
-;; at `elpaca--directory-files-recursively'.
-
-(defvar perf/elpaca-main-files
-  '(("cmake-mode" . "Auxiliary/cmake-mode.el"))
-  "Alist of elpaca package name to its main file, relative to the source dir.")
-
-(defun perf/elpaca-main-file (recipe)
-  "Return `(:main FILE)' for RECIPE if `perf/elpaca-main-files' knows it."
-  (when-let* ((id (plist-get recipe :id))
-              (main (cdr (assoc (or (plist-get recipe :package) (symbol-name id))
-                                perf/elpaca-main-files))))
-    (list :main main)))
-
-(add-hook 'elpaca-recipe-functions #'perf/elpaca-main-file)
-
-;;;; 2. auto-dark: ask Emacs for the system appearance, not System Events
+;;;; 1. auto-dark: ask Emacs for the system appearance, not System Events
 ;;
 ;; What: make `auto-dark--is-dark-mode-ns' read `ns-system-appearance'.
 ;;
@@ -84,9 +48,11 @@
 ;; That call alone took ~300 ms, on the main thread, before the first frame is
 ;; usable.  Emacs already tracks the appearance natively and keeps it current
 ;; (auto-dark itself listens to `ns-system-appearance-change-functions' for
-;; changes; only this initial check goes through AppleScript, which its own
-;; FIXME there points at).  Checked: same answer as the AppleScript.  The
-;; original is still the fallback when the variable is nil.
+;; changes; only this initial check goes through AppleScript).  No setting
+;; covers it: `auto-dark-detection-method' offers applescript, osascript, dbus
+;; and others, none reading `ns-system-appearance'.  Checked: same answer as
+;; the AppleScript.  The original is still the fallback when the variable is
+;; nil.
 ;;
 ;; Saved: ~320 ms of startup (auto-dark's use-package :init: 332 -> 14 ms).
 ;;
@@ -102,7 +68,7 @@
 
 (advice-add 'auto-dark--is-dark-mode-ns :around #'perf/auto-dark-ns-appearance)
 
-;;;; 3. treemacs: write its workspace file instead of visiting it
+;;;; 2. treemacs: write its workspace file instead of visiting it
 ;;
 ;; What: while `treemacs--persist' runs, `find-file-noselect' returns a plain
 ;; buffer and `save-buffer' is a `write-region' of it.
@@ -116,6 +82,10 @@
 ;; one left 750 ms in `basic-save-buffer'; replacing the two calls leaves none
 ;; of that machinery, and stays right when another global mode adds a hook.
 ;; treemacs writes the same text either way.
+;;
+;; No option covers it: `treemacs--persist' always visits the file; the only
+;; setting is `treemacs-persist-file', and renaming it away from .org would
+;; still leave the save machinery.
 ;;
 ;; (Not taken: dropping `treemacs--persist' from `kill-emacs-hook' entirely.
 ;; treemacs saves on every explicit workspace edit anyway, but then the project
@@ -136,29 +106,6 @@
     (funcall fn)))
 
 (advice-add 'treemacs--persist :around #'perf/treemacs-persist-plain)
-
-;;;; 4. eglot-typescript-preset: set up when eglot loads, not at startup
-;;
-;; What: turn off the package's auto-setup and run its setup from
-;; `with-eval-after-load' eglot.
-;;
-;; Why: its autoloads file defines a setup function and calls it right away
-;; when `after-init-time' is set, which it always is under elpaca (packages
-;; activate after init).  Setup `require's the package and eglot, so eglot,
-;; jsonrpc, flymake and friends loaded on every start: 363 ms, whatever
-;; `:after eglot' on its use-package says.  Its setup only touches eglot's
-;; server list, two eglot advices and `project-find-functions', all needed
-;; only once eglot runs; it is idempotent.  This must be set before elpaca
-;; evaluates the autoloads, hence here.
-;;
-;; Saved: ~360 ms of startup (its autoloads: 363 -> under 1 ms).
-;;
-;; Delete when: the package defers setup to eglot's load itself.
-
-(setq eglot-typescript-preset-auto-setup nil)
-(with-eval-after-load 'eglot
-  (when (fboundp 'eglot-typescript-preset-setup)
-    (eglot-typescript-preset-setup)))
 
 (provide 'init-perf)
 ;;; init-perf.el ends here

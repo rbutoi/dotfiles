@@ -18,11 +18,10 @@
                                       'my/gh-web-searches)))))
 
 ;;; AI
-;; Built in since Emacs 30.  From GNU ELPA, elpaca cloned all of Emacs's
-;; repository for it (374 MB) and walked it on every start.
-(use-package track-changes :ensure nil)
 (use-package copilot                    ; GitHub Copilot
   :disabled
+  ;; track-changes is built in since Emacs 30; installed from GNU ELPA, elpaca
+  ;; cloned all of Emacs's repository for it (374 MB) and walked it every start
   :after (track-changes corfu)
   :defer 1              ; can't use :hook without loading copilot immediately
   :custom (copilot-idle-delay corfu-auto-delay)

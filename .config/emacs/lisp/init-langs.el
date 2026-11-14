@@ -52,7 +52,9 @@
 
 ;; Build systems
 (use-package just-mode)
-(use-package cmake-mode)
+;; Its main file sits in a subdirectory of CMake's whole repository (261 MB, 36k
+;; files), which elpaca otherwise walks on every start to find it (~310 ms).
+(use-package cmake-mode :ensure (:main "Auxiliary/cmake-mode.el"))
 
 
 (provide 'init-langs)
