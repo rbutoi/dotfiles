@@ -116,19 +116,38 @@ def alive(pid: int) -> bool:
 
 
 def stop(pid: int, protected: set[int]) -> None:
-    """End a pid *we* started; refuse one that was running before us."""
+    """End a pid *we* started; refuse one that was running before us.
+
+    SIGKILL, not SIGTERM: Emacs answers SIGTERM by running `kill-emacs-hook`,
+    which would rewrite savehist/recentf/etc. from a throwaway session, and in
+    an instance stopped early in startup aborted Emacs inside
+    `elpaca--delete-stderr-file` (a crash report for nothing)."""
     if pid in protected or not alive(pid):
         return
-    for sig, wait in ((signal.SIGTERM, 3), (signal.SIGKILL, 2)):
-        try:
-            os.kill(pid, sig)
-        except ProcessLookupError:
-            return
-        end = time.time() + wait
-        while time.time() < end:
-            if not alive(pid):
-                return
-            time.sleep(0.05)
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    end = time.time() + 3
+    while time.time() < end and alive(pid):
+        time.sleep(0.05)
+
+
+def unlinked_config_files() -> list[str]:
+    """Files in the repo's .config/emacs with no counterpart in ~/.config/emacs.
+
+    The instances load ~/.config/emacs, so a file added to the repo but not yet
+    linked (`dotup`) is invisible to them; when early-init.el requires it, the
+    config fails to load at all.  Checked before every run."""
+    repo = Path(__file__).resolve().parent.parent.parent
+    out = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "--cached", "--others", "--exclude-standard",
+         ".config/emacs"], capture_output=True, text=True).stdout.split()
+    missing = []
+    for rel in out:
+        if (repo / rel).exists() and not (Path.home() / rel).exists():
+            missing.append(rel)
+    return missing
 
 
 def snapshot_state() -> dict[Path, bytes]:
@@ -170,6 +189,8 @@ class Runner:
         self.elp = getattr(args, "functions", None) or ""
         self.app = Path(args.app)
         self.probe = probe_path()
+        if missing := unlinked_config_files():
+            sys.exit("emacs_bench: not linked into ~ yet, run `dotup` first:\n  " + "\n  ".join(missing))
         self.tmp = Path(tempfile.mkdtemp(prefix="emacs-bench-"))
         self.protected = set(running_emacs())
         self.spawned: set[int] = set()
@@ -211,6 +232,10 @@ class Runner:
             result = read_json(Path(f"{prefix}.{want}.json"))
             if result:
                 break
+            err = Path(f"{prefix}.error")
+            if err.exists():
+                print(f"  run {i}: the config failed to load:\n{err.read_text()[-1500:]}", file=sys.stderr)
+                break
             pid = read_float(Path(f"{prefix}.pid"))
             if pid and not alive(int(pid)) and not restart:
                 break
@@ -244,6 +269,7 @@ class Runner:
             kh = read_json(Path(f"{prefix}.kill-hooks.json"))
             run["kill_hooks"] = kh["hooks"] if kh else []
             run["kill_loads"] = kh["loads"] if kh else []
+            run["kill_fns"] = kh["fns"] if kh else []
         return run
 
     def cleanup(self):
@@ -372,6 +398,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("\nshutdown hook functions (kill-emacs-hook), median ms:")
         for fn, v in sorted(kill.items(), key=lambda x: -statistics.median(x[1]))[:8]:
             print(f"  {statistics.median(v):8.1f}  {fn}")
+    kf = [f for r in runs[:1] for f in r.get("kill_fns", [])]
+    if kf:
+        print(f"\nfunctions starting with {args.functions} called during shutdown, first run, by self time:")
+        print(f"  {'self ms':>8} {'incl ms':>8} {'calls':>6}  function")
+        for name, c, incl, self_ in sorted(kf, key=lambda f: -f[3])[:12]:
+            print(f"  {self_ * 1000:8.1f} {incl * 1000:8.1f} {c:6d}  {name}")
     kl = [(f, secs * 1000) for r in runs[:1] for f, secs in r.get("kill_loads", [])]
     if kl:
         print("\nfiles loaded during shutdown, first run, by self time:")
@@ -516,6 +548,8 @@ def main() -> int:
     p.add_argument("--label", help="name for the saved result (default: timestamp + git rev)")
     p.add_argument("--profile", action="store_true",
                    help="also load tracking (slower; for finding things, e.g. what shutdown loads)")
+    p.add_argument("--functions", metavar="PREFIX[,PREFIX]",
+                   help="with --profile: time functions with these prefixes, at startup and in shutdown")
     p.set_defaults(fn=cmd_run)
 
     p = sub.add_parser("profile", help="break startup down by file, hook and package")

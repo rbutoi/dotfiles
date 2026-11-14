@@ -309,6 +309,10 @@ Timers also fire from `sit-for' inside init, so insist that
                   (bench--write (bench--file ".hooks-start") (format "%.6f" (float-time)))
                   (setq bench--hook-times nil
                         bench--loads-at-kill (length bench--loads))
+                  ;; --functions then reports what shutdown calls, not startup
+                  (when bench--elp-prefixes
+                    (clrhash bench--fn-stats)
+                    (bench--elp-instrument))
                   (bench--time-hook 'kill-emacs-hook))
                 -100)
       (add-hook 'kill-emacs-hook
@@ -319,6 +323,7 @@ Timers also fire from `sit-for' inside init, so insist that
                                  (list :hooks (vconcat
                                                (mapcar (lambda (h) (vector (nth 1 h) (nth 2 h)))
                                                        bench--hook-times))
+                                       :fns (vconcat (bench--elp-report))
                                        ;; files loaded during shutdown (profile mode only)
                                        :loads (vconcat
                                                (mapcar (lambda (l) (vector (format "%s" (nth 0 l)) (nth 2 l)))
@@ -342,7 +347,19 @@ Timers also fire from `sit-for' inside init, so insist that
                                  bench--swallowed))))
                 '((name . bench--guard)))))
 
+(defun bench--check-init ()
+  "Exit at once if the config failed to load, instead of leaving a broken
+window on screen until the driver's timeout.  Runs even when early-init.el
+signalled, because the probe is loaded before anything that can fail."
+  (when (or init-file-had-error (not (featurep 'elpaca)))
+    (bench--write (bench--file ".error")
+                  (if-let* ((buf (get-buffer "*Warnings*")))
+                      (with-current-buffer buf (buffer-string))
+                    "init failed (no *Warnings* buffer)"))
+    (bench--exit)))
+
 (when bench--out
+  (add-hook 'emacs-startup-hook #'bench--check-init 100)
   (add-hook 'elpaca-after-init-hook #'bench--atomic-chrome-guard -200)
   (add-hook 'elpaca-after-init-hook #'bench--ready 100))
 
