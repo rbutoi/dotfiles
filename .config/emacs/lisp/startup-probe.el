@@ -57,7 +57,6 @@
 (defvar bench--fn-stats (make-hash-table :test 'eq) "SYMBOL -> (CALLS INCLUSIVE SELF).")
 (defvar bench--fn-stack nil)
 (defvar bench--load-stack nil)
-(defvar bench--loads-at-kill 0)
 (defvar bench--in-finalize nil)
 
 (defun bench--mark (name)
@@ -136,19 +135,15 @@ signalled, because the probe is loaded before anything that can fail."
       (bench--exit))))
 (add-hook 'emacs-startup-hook #'bench--check-init 100)
 
-;; atomic-chrome binds fixed ports the live Emacs already holds.
-(defun bench--atomic-chrome-guard ()
-  (when (fboundp 'atomic-chrome-start-server)
-    (advice-add 'atomic-chrome-start-server :around
-                (lambda (orig &rest args)
-                  (condition-case err (apply orig args)
-                    (error (push (format "atomic-chrome-start-server: %s"
-                                         (error-message-string err))
-                                 bench--swallowed))))
-                '((name . bench--guard)))))
-(add-hook 'elpaca-after-init-hook #'bench--atomic-chrome-guard -200)
-;; package.el: the server starts from `after-init-hook' itself.
-(add-hook 'after-init-hook #'bench--atomic-chrome-guard -200)
+;; atomic-chrome binds fixed ports the live Emacs already holds.  Advice on a
+;; function not yet defined (or still an autoload) applies once it is, whichever
+;; hook (elpaca's or `after-init-hook') ends up starting the server.
+(advice-add 'atomic-chrome-start-server :around
+            (lambda (orig &rest args)
+              (condition-case err (apply orig args)
+                (error (push (format "atomic-chrome-start-server: %s" (error-message-string err))
+                             bench--swallowed))))
+            '((name . bench--guard)))
 
 ;; Files queued for native compilation: no up-to-date eln existed for them.
 ;; Queued is not compiled: a file with a `no-native-compile' cookie is handed
@@ -183,17 +178,33 @@ signalled, because the probe is loaded before anything that can fail."
                      (setcar (cddr st) (+ (caddr st) self))))))
               '((name . bench--fn))))
 
+(defvar bench--fn-regexp
+  (and bench--fn-prefixes (concat "\\`" (regexp-opt bench--fn-prefixes)))
+  "Matches a requested prefix.  Tested before anything else: a scan visits
+every symbol, and this cuts it from ~40 to ~7 ms.")
+
+(defun bench--fn-wanted-p (sym)
+  (and (string-match-p bench--fn-regexp (symbol-name sym))
+       (fboundp sym)
+       (not (macrop sym))
+       (not (special-form-p sym))
+       (not (advice-member-p 'bench--fn sym))))
+
 (defun bench--fn-instrument ()
-  "Instrument functions with a requested prefix that are not yet.
-Called again at later stages, since packages load as startup goes on."
+  "Instrument every function already defined with a requested prefix."
   (mapatoms (lambda (sym)
-              (when (and (fboundp sym)
-                         (not (macrop sym))
-                         (not (special-form-p sym))
-                         (let ((name (symbol-name sym)))
-                           (seq-some (lambda (p) (string-prefix-p p name)) bench--fn-prefixes))
-                         (not (advice-member-p 'bench--fn sym)))
+              (when (bench--fn-wanted-p sym)
                 (ignore-errors (bench--fn-instrument-1 sym))))))
+
+(defun bench--fn-instrument-after-load (file)
+  "Instrument what FILE has just defined, so a package first loaded later (by a
+hook, as treemacs is) is timed too.  From FILE's `load-history' entry, not an
+obarray scan: a scan per load would land inside the very load being timed."
+  (if-let* ((entries (cdr (assoc file load-history))))
+      (dolist (entry entries)
+        (when (and (eq (car-safe entry) 'defun) (bench--fn-wanted-p (cdr entry)))
+          (ignore-errors (bench--fn-instrument-1 (cdr entry)))))
+    (bench--fn-instrument)))
 
 (defun bench--fn-report ()
   "[name calls inclusive-seconds self-seconds], slowest self time first."
@@ -224,9 +235,10 @@ Called again at later stages, since packages load as startup goes on."
                   bench--evals))))
     (let ((t0 (float-time)))
       (unwind-protect (apply orig form args)
-        (push (vector (string-limit (format "%S" form) 90) (- (float-time) t0)
-                      (if (listp form) (length form) 0))
-              bench--evals)))))
+        (let ((dt (- (float-time) t0)))   ; before printing FORM, which is not free
+          (push (vector (string-limit (format "%S" form) 90) dt
+                        (if (listp form) (length form) 0))
+                bench--evals))))))
 
 (defun bench--instrument-finalize-evals ()
   "elpaca evaluates every package's autoloads and `use-package' body, as
@@ -264,11 +276,9 @@ Only then: a full symbol scan on every load would cost seconds."
       (bench--fn-instrument))))
 
 (when bench--fn-prefixes
-  (with-eval-after-load 'elpaca
-    (bench--fn-instrument)
-    (bench--instrument-finalize-evals))
-  (add-hook 'after-init-hook #'bench--fn-instrument -100)
-  (add-hook 'after-load-functions #'bench--fn-instrument-after-load))
+  (bench--fn-instrument)
+  (add-hook 'after-load-functions #'bench--fn-instrument-after-load)
+  (with-eval-after-load 'elpaca (bench--instrument-finalize-evals)))
 
 ;;;; Profiling (EMACS_BENCH_PROFILE)
 
@@ -276,49 +286,35 @@ Only then: a full symbol scan on every load would cost seconds."
   "Call F with ARGS, recording its time as a member of HOOK."
   (let ((t0 (float-time)))
     (unwind-protect (apply f args)
-      (push (vector (symbol-name hook) (string-limit (format "%S" f) 70) (- (float-time) t0))
-            bench--hook-times))))
+      (let ((dt (- (float-time) t0)))   ; before printing F, which is not free
+        (push (vector (symbol-name hook)
+                      (if (symbolp f)
+                          (symbol-name f)
+                        (let ((print-length 4) (print-level 2))
+                          (string-limit (format "%S" f) 70)))
+                      dt)
+              bench--hook-times)))))
 
-(defun bench--run-hook-timed (orig hook &rest args)
-  "Run `elpaca-after-init-hook' member by member, timing each call.
-Advice on the members instead undercounts: a member that is still an
-autoload stub has its package loaded outside the advice."
-  (if (or args (not (eq hook 'elpaca-after-init-hook)))
-      (apply orig hook args)
-    (dolist (f (default-value hook))
-      (unless (eq f t) (bench--timed-call hook f)))))
+(defconst bench--timed-hooks
+  '(after-init-hook emacs-startup-hook window-setup-hook elpaca-after-init-hook))
 
-(defvar bench--wrapped (make-hash-table :test 'eq) "Timing wrappers already on a hook.")
+(defun bench--run-hooks-timed (orig &rest hooks)
+  "Advice on `run-hooks': run each of HOOKS that is a startup hook member by
+member, timing every call.  Timing at the call counts the package load of a
+member that is still an autoload stub, which advice on the members misses.
+startup.el passes several names in one call (`after-init-hook' with
+`delayed-warnings-hook'), so each name is looked at."
+  (dolist (h hooks)
+    (if (memq h bench--timed-hooks)
+        (run-hook-wrapped h (lambda (f) (bench--timed-call h f) nil))
+      (funcall orig h))))
 
-(defun bench--wrap-startup-hooks (&rest _)
-  "Replace each member of the hooks startup runs after init.el by a timed
-wrapper.  Advice on `run-hooks' cannot do this: preloaded native code
-calls it directly.  So this runs after each init file loads, when the
-members are in place and the hooks are about to run.  (Profile runs only: a
-member that removes itself from the hook by name no longer finds itself.)"
-  (dolist (hook '(after-init-hook emacs-startup-hook window-setup-hook))
-    (set-default hook
-                 (mapcar (lambda (f)
-                           (if (or (eq f t) (gethash f bench--wrapped))
-                               f
-                             (let ((w (apply-partially #'bench--timed-call hook f)))
-                               (puthash w t bench--wrapped)
-                               w)))
-                         (default-value hook)))))
-
-(defun bench--time-hook (hook)
-  "Wrap every named function on HOOK in timing advice.  Only for
-`kill-emacs-hook', which C runs directly, out of reach of advice on
-`run-hooks'."
-  (dolist (fn (default-value hook))
-    (when (and (symbolp fn) fn (not (eq fn t)))
-      (advice-add fn :around
-                  (lambda (orig &rest args)
-                    (let ((t0 (float-time)))
-                      (unwind-protect (apply orig args)
-                        (push (vector (symbol-name hook) (symbol-name fn) (- (float-time) t0))
-                              bench--hook-times))))
-                  '((name . bench--timer))))))
+(defun bench--wrap-hook (hook)
+  "Replace each member of HOOK by a timed wrapper.  For `kill-emacs-hook',
+which C runs, out of reach of advice on `run-hooks'.  Must happen before the
+hook starts: C walks the list it found."
+  (set-default hook (mapcar (lambda (f) (if (eq f t) f (apply-partially #'bench--timed-call hook f)))
+                            (default-value hook))))
 
 (defun bench--cmd-string (strings)
   (string-limit (mapconcat #'identity (seq-filter #'stringp strings) " ") 120))
@@ -347,8 +343,7 @@ member that removes itself from the hook by name no longer finds itself.)"
                  'bench--load-stack (lambda () (apply orig file args))
                  (lambda (incl self)
                    (push (vector (format "%s" file) incl self) bench--loads)))))
-  (advice-add 'run-hooks :around #'bench--run-hook-timed)
-  (advice-add 'startup--load-user-init-file :after #'bench--wrap-startup-hooks))
+  (advice-add 'run-hooks :around #'bench--run-hooks-timed))
 
 ;;;; Results
 
@@ -387,21 +382,15 @@ member that removes itself from the hook by name no longer finds itself.)"
    :procs (vconcat (reverse bench--procs))
    :loads (vconcat bench--loads)
    :hooks (vconcat bench--hook-times)
-   :use-package (vconcat (bench--use-package-times))
-   ;; every feature loaded by idle (profile mode): what startup pulled in
-   :features (if bench--profile (vconcat (mapcar #'symbol-name features)) [])))
+   :use-package (vconcat (bench--use-package-times))))
 
 ;;;; Restart: time the real shutdown hooks and the real `restart-emacs'
 
 (defun bench--kill-hooks-start ()
-  ;; --functions then reports what shutdown calls, not startup.  Rescan before
-  ;; the clock starts, so the scan is not counted as shutdown time.
-  (when bench--fn-prefixes
-    (clrhash bench--fn-stats)
-    (bench--fn-instrument))
+  ;; From here on, report what shutdown does, not startup (already written).
+  (clrhash bench--fn-stats)
   (setq bench--hook-times nil
-        bench--loads-at-kill (length bench--loads))
-  (bench--time-hook 'kill-emacs-hook)
+        bench--loads nil)
   (bench--write-time ".hooks-start"))
 
 (defun bench--kill-hooks-end ()
@@ -413,9 +402,7 @@ member that removes itself from the hook by name no longer finds itself.)"
                        :fns (vconcat (bench--fn-report))
                        ;; files loaded during shutdown (profile mode only)
                        :loads (vconcat (mapcar (lambda (l) (vector (aref l 0) (aref l 2)))
-                                               (seq-take bench--loads
-                                                         (- (length bench--loads)
-                                                            bench--loads-at-kill))))))))
+                                               bench--loads))))))
 
 (defun bench--finish ()
   (bench--mark 'idle)
@@ -423,12 +410,13 @@ member that removes itself from the hook by name no longer finds itself.)"
   (let ((stage (if (file-exists-p (bench--file ".a.json")) "b" "a")))
     (bench--write (bench--file (concat "." stage ".json")) (json-serialize (bench--result)))
     (if (and bench--restart (equal stage "a"))
-        (progn
-          (add-hook 'kill-emacs-hook #'bench--kill-hooks-start -100)
-          (add-hook 'kill-emacs-hook #'bench--kill-hooks-end 100)
-          (run-at-time 0.5 nil (lambda ()
-                                 (bench--write-time ".restart")
-                                 (restart-emacs))))
+        (run-at-time 0.5 nil (lambda ()
+                               ;; wrap the real members first, then bracket them
+                               (bench--wrap-hook 'kill-emacs-hook)
+                               (add-hook 'kill-emacs-hook #'bench--kill-hooks-start -100)
+                               (add-hook 'kill-emacs-hook #'bench--kill-hooks-end 100)
+                               (bench--write-time ".restart")
+                               (restart-emacs)))
       (run-at-time 0 nil #'bench--exit))))
 
 (provide 'startup-probe)

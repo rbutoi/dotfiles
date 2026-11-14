@@ -129,7 +129,7 @@ def stop(pid: int, protected: set[int]) -> None:
         time.sleep(0.05)
 
 
-def unlinked_config_files() -> list[str]:  # only for the default ~/.config/emacs
+def unlinked_config_files() -> list[str]:
     """Files in the repo's .config/emacs with no counterpart in ~/.config/emacs."""
     out = subprocess.run(
         ["git", "-C", str(REPO), "ls-files", "--cached", "--others", "--exclude-standard",
@@ -163,18 +163,32 @@ def read_float(path: Path) -> float | None:
 
 
 class Runner:
-    def __init__(self, args: argparse.Namespace, profile: bool):
-        self.init_dir = Path(args.init_dir).expanduser().resolve() if args.init_dir else None
+    def __init__(self, args: argparse.Namespace, profile: bool, init_dir: str | None,
+                 like: Runner | None = None):
+        """One config to start.  LIKE shares another runner's compiled probe and
+        its list of Emacs processes to leave alone (`ab` builds two)."""
+        self.init_dir = Path(init_dir).expanduser().resolve() if init_dir else None
+        # The instances load ~/.config/emacs, so a file not linked there yet is
+        # invisible to them; not a concern for another --init-dir.
         if not self.init_dir and (missing := unlinked_config_files()):
             sys.exit("emacs_bench: not linked into ~ yet, run `dotup` first:\n  " + "\n  ".join(missing))
         self.args = args
         self.profile = profile
-        self.functions = getattr(args, "functions", None) or ""
+        self.functions = getattr(args, "functions", None) or ""  # run/profile only
         self.app = Path(args.app)
         self.tmp = Path(tempfile.mkdtemp(prefix="emacs-bench-"))
-        self.probe = self.compile_probe()
-        self.protected = running_emacs()
+        self.probe = like.probe if like else self.compile_probe()
+        self.protected = like.protected if like else running_emacs()
         self.current: set[int] = set()  # pids of the run in flight, for cleanup
+
+    @property
+    def config_dir(self) -> Path:
+        return self.init_dir or EMACS_DIR
+
+    @property
+    def git_dir(self) -> Path:
+        # ~/.config/emacs is a directory of links, not a checkout: its source is here
+        return self.init_dir or REPO / ".config/emacs"
 
     def compile_probe(self) -> Path:
         """Byte-compile the probe into the temp dir: interpreted, its timing
@@ -257,25 +271,50 @@ class Runner:
         self.current.clear()
         SOCKET.unlink(missing_ok=True)
 
-    def collect(self, restart: bool, report=None) -> list[dict]:
-        """Warmup runs, then timed runs; returns the timed ones."""
-        runs: list[dict] = []
-        try:
-            for i in range(self.args.warmup + self.args.runs):
-                r = self.one(i, restart)
-                if r and report:
-                    report("warmup" if i < self.args.warmup else f"{i - self.args.warmup + 1}/{self.args.runs}", r)
-                if r and i >= self.args.warmup:
-                    runs.append(r)
-        except KeyboardInterrupt:
-            print("interrupted", file=sys.stderr)
-        finally:
-            self.close()
-        return runs
-
     def close(self) -> None:
         self.stop_current()
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+def run_tag(i: int, args: argparse.Namespace) -> str:
+    return "warmup" if i < args.warmup else f"{i - args.warmup + 1}/{args.runs}"
+
+
+def collect(runners: dict[str, Runner], args: argparse.Namespace, restart: bool,
+            report=None) -> dict[str, list[dict]]:
+    """Warmup runs, then timed runs, each runner in turn on every round (so two
+    configs see the same load); returns the timed runs per runner.  With
+    RESTART, state files the real shutdown rewrites are put back afterwards."""
+    snaps = [snapshot_state(r.config_dir) for r in runners.values()] if restart else []
+    runs: dict[str, list[dict]] = {tag: [] for tag in runners}
+    try:
+        for i in range(args.warmup + args.runs):
+            done = {}
+            for tag, runner in runners.items():
+                if r := runner.one(i, restart):
+                    done[tag] = r
+                    if i >= args.warmup:
+                        runs[tag].append(r)
+            if report and done:
+                report(run_tag(i, args), done)
+    except KeyboardInterrupt:
+        print("interrupted", file=sys.stderr)
+    finally:
+        for runner in runners.values():
+            runner.close()
+        if snaps:
+            restored = sum(restore_state(snap) for snap in snaps)
+            print(f"restored {restored} state file(s) rewritten by the real shutdown")
+    return runs
+
+
+def print_header(runner: Runner, args: argparse.Namespace, what: str) -> None:
+    live = runner.protected
+    print(f"emacs_bench: leaving {len(live)} running Emacs process(es) alone"
+          + (f" (pids {', '.join(map(str, sorted(live)))})" if live else ""))
+    print(f"load average {os.getloadavg()[0]:.2f}; launch={args.launch}; "
+          f"{args.warmup} warmup + {args.runs} timed run(s){what}"
+          + ("; with restart" if getattr(args, "restart", False) else ""))
 
 
 def marks(r: dict) -> dict[str, float]:
@@ -345,9 +384,8 @@ def print_fn_table(title: str, rows: list[list], limit: int) -> None:
         print(f"  {self_ * 1000:8.1f} {incl * 1000:8.1f} {calls:6d}  {name}")
 
 
-def git_info(where: Path = REPO) -> dict:
-    """Revision of the config measured: this repo, or the --init-dir's own
-    checkout (a worktree on another branch)."""
+def git_info(where: Path) -> dict:
+    """Revision of the config measured, dirty if anything under WHERE is."""
     def g(*a):
         return subprocess.run(["git", "-C", str(where), *a], capture_output=True, text=True).stdout.strip()
     return {"rev": g("rev-parse", "--short", "HEAD"),
@@ -361,28 +399,20 @@ def fmt_rev(git: dict) -> str:
 def cmd_run(args: argparse.Namespace) -> int:
     if args.functions and not args.profile:
         sys.exit("emacs_bench: --functions instruments every matching function; it needs --profile")
-    runner = Runner(args, profile=args.profile)
-    live = runner.protected
-    print(f"emacs_bench: leaving {len(live)} running Emacs process(es) alone"
-          + (f" (pids {', '.join(map(str, sorted(live)))})" if live else ""))
-    print(f"load average {os.getloadavg()[0]:.2f}; launch={args.launch}; "
-          f"{args.warmup} warmup + {args.runs} timed run(s)" + ("; with restart" if args.restart else ""))
+    runner = Runner(args, profile=args.profile, init_dir=args.init_dir)
+    print_header(runner, args, "")
 
-    def report(tag: str, r: dict) -> None:
-        ms = metrics(r)
+    def report(tag: str, done: dict[str, dict]) -> None:
+        ms = metrics(done[""])
         extra = f", restart {ms['RESTART total']:.0f} ms" if "RESTART total" in ms else ""
         print(f"  {tag:>7}: startup {ms['startup']:.0f} ms{extra}")
 
-    snap = snapshot_state(runner.init_dir or EMACS_DIR) if args.restart else {}
-    try:
-        runs = runner.collect(args.restart, report)
-    finally:
-        if snap:
-            print(f"restored {restore_state(snap)} state file(s) rewritten by the real shutdown")
+    runs = collect({"": runner}, args, args.restart, report)[""]
     if not runs:
         return 1
+    cols = summarize(runs)
     print()
-    print_table(summarize(runs))
+    print_table(cols)
 
     kill: dict[str, list[float]] = {}
     for r in runs:
@@ -400,23 +430,26 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"  {secs * 1000:8.1f}  {f[:100]}")
     print_notes(runs)
 
-    save_result(args.label, runner, runs, args)
+    save_result(runner, cols, runs[0]["a"], args.label)
     return 0
 
 
-def save_result(label: str | None, runner: Runner, runs: list[dict], args: argparse.Namespace) -> dict:
-    # ~/.config/emacs is a directory of links, not a checkout: its revision is this repo's
-    git = git_info(runner.init_dir or REPO)
-    label = label or f"{dt.datetime.now():%Y%m%d-%H%M%S}-{fmt_rev(git)}"
+def timestamp() -> str:
+    return f"{dt.datetime.now():%Y%m%d-%H%M%S}"
+
+
+def save_result(runner: Runner, cols: dict[str, list[float]], first: dict, label: str | None) -> dict:
+    """Save summarized metrics; FIRST is one run's probe result, for metadata."""
+    git = git_info(runner.git_dir)
+    label = label or f"{timestamp()}-{fmt_rev(git)}"
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out = RESULTS_DIR / f"{label}.json"
-    first = runs[0]["a"]
     result = {
         "label": label, "date": dt.datetime.now().isoformat(timespec="seconds"),
         "init_dir": str(runner.init_dir) if runner.init_dir else None,
-        "emacs": first["emacs-version"], "git": git, "launch": args.launch,
+        "emacs": first["emacs-version"], "git": git, "launch": runner.args.launch,
         "window_system": first["window-system"], "loadavg": os.getloadavg()[0],
-        "metrics": summarize(runs),
+        "metrics": cols,
     }
     out.write_text(json.dumps(result, indent=1))
     print(f"saved {out}")
@@ -427,40 +460,22 @@ def cmd_ab(args: argparse.Namespace) -> int:
     """Interleave two configs run by run (A B A B ...), so load drift over the
     minutes a benchmark takes lands on both alike.  Back-to-back `run`s on a
     busy machine came out 137 ms apart with 281 ms of spread."""
-    if args.functions:
-        sys.exit("emacs_bench: ab is for timing; profile each config separately")
-    runners = {"A": Runner(argparse.Namespace(**{**vars(args), "init_dir": args.init_dir}), profile=False),
-               "B": Runner(argparse.Namespace(**{**vars(args), "init_dir": args.b}), profile=False)}
+    a = Runner(args, profile=False, init_dir=args.init_dir)
+    runners = {"A": a, "B": Runner(args, profile=False, init_dir=args.b, like=a)}
     for tag, r in runners.items():
-        print(f"{tag}: {r.init_dir or EMACS_DIR}")
-    print(f"emacs_bench: leaving {len(runners['A'].protected)} running Emacs process(es) alone; "
-          f"load average {os.getloadavg()[0]:.2f}; {args.warmup} warmup + {args.runs} timed run(s) each, interleaved")
-    snaps = [snapshot_state(r.init_dir or EMACS_DIR) for r in runners.values()] if args.restart else []
-    runs: dict[str, list[dict]] = {"A": [], "B": []}
-    try:
-        for i in range(args.warmup + args.runs):
-            line = []
-            for tag, runner in runners.items():
-                if r := runner.one(i, args.restart):
-                    line.append(f"{tag} {metrics(r)['startup']:.0f}")
-                    if i >= args.warmup:
-                        runs[tag].append(r)
-            print(f"  {'warmup' if i < args.warmup else f'{i - args.warmup + 1}/{args.runs}':>7}: "
-                  + ", ".join(line) + " ms")
-    except KeyboardInterrupt:
-        print("interrupted", file=sys.stderr)
-    finally:
-        for r in runners.values():
-            r.close()
-        for snap in snaps:
-            restore_state(snap)
+        print(f"{tag}: {r.config_dir}")
+    print_header(a, args, " each, interleaved")
+
+    def report(tag: str, done: dict[str, dict]) -> None:
+        print(f"  {tag:>7}: " + ", ".join(f"{t} {metrics(r)['startup']:.0f}" for t, r in done.items()) + " ms")
+
+    runs = collect(runners, args, args.restart, report)
     if not (runs["A"] and runs["B"]):
         return 1
-    base = args.label or f"{dt.datetime.now():%Y%m%d-%H%M%S}-ab"
-    a = save_result(f"{base}-A", runners["A"], runs["A"], args)
-    b = save_result(f"{base}-B", runners["B"], runs["B"], args)
+    base = args.label or f"{timestamp()}-ab"
+    saved = [save_result(r, summarize(runs[t]), runs[t][0]["a"], f"{base}-{t}") for t, r in runners.items()]
     print()
-    compare(a, b)
+    compare(*saved)
     return 0
 
 
@@ -485,9 +500,9 @@ def median_by(items: list[tuple[str, float]], runs: int) -> list[tuple[str, floa
 
 
 def cmd_profile(args: argparse.Namespace) -> int:
-    runner = Runner(args, profile=True)
+    runner = Runner(args, profile=True, init_dir=args.init_dir)
     print(f"emacs_bench: profiling with {args.runs} run(s); totals are inflated by the instrumentation")
-    runs = runner.collect(False)
+    runs = collect({"": runner}, args, False)[""]
     if not runs:
         return 1
     n = len(runs)
@@ -552,7 +567,8 @@ def compare(a: dict, b: dict) -> None:
         se = math.sqrt(sa["sd"] ** 2 / sa["n"] + sb["sd"] ** 2 / sb["n"])
         t = abs(sb["mean"] - sa["mean"]) / se if se else float("inf")
         pct = diff / sa["median"] * 100 if sa["median"] else 0
-        verdict = "within noise" if t < 2 else ("faster" if diff < 0 else "SLOWER")
+        verdict = ("too few runs" if min(sa["n"], sb["n"]) < 2 else
+                   "within noise" if t < 2 else "faster" if diff < 0 else "SLOWER")
         print(f"{k:36} {sa['median']:8.0f} {sb['median']:8.0f} {diff:+8.0f} {pct:+6.1f}%  {verdict}")
 
 
@@ -580,9 +596,6 @@ def main() -> int:
         p.add_argument("--init-dir", metavar="DIR",
                        help="config directory to start (Emacs's --init-directory), e.g. a"
                             " worktree's .config/emacs; default ~/.config/emacs")
-        p.add_argument("--functions", metavar="PREFIX[,PREFIX]",
-                       help="time every function with these name prefixes, e.g. elpaca"
-                            " (at startup, and in shutdown with --restart)")
 
     p = sub.add_parser("run", help="time startup (and restart)")
     common(p, 10)
@@ -590,11 +603,16 @@ def main() -> int:
     p.add_argument("--label", help="name for the saved result (default: timestamp + git rev)")
     p.add_argument("--profile", action="store_true",
                    help="also load tracking etc. (slower; for finding things, e.g. what shutdown loads)")
+    p.add_argument("--functions", metavar="PREFIX[,PREFIX]",
+                   help="with --profile: time every function with these name prefixes, at startup"
+                        " and in shutdown with --restart")
     p.set_defaults(fn=cmd_run)
 
     p = sub.add_parser("profile", help="break startup down by file, hook and package")
     common(p, 3)
     p.add_argument("--top", type=int, default=20)
+    p.add_argument("--functions", metavar="PREFIX[,PREFIX]",
+                   help="time every function with these name prefixes, e.g. elpaca")
     p.set_defaults(fn=cmd_profile)
 
     p = sub.add_parser("ab", help="time two configs interleaved run by run, then compare")
