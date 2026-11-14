@@ -123,5 +123,46 @@
   (when (fboundp 'eglot-typescript-preset-setup)
     (eglot-typescript-preset-setup)))
 
+;;;; 4. use-package :ensure: don't load package.el to learn what quickstart knows
+;;
+;; What: `use-package-ensure-function' answers "installed" without package.el
+;; when the package was activated at startup or its library is on
+;; `load-path', and hands everything else to the stock
+;; `use-package-ensure-elpa', which installs it as before.
+;;
+;; Why: with `use-package-always-ensure' every declaration calls
+;; `use-package-ensure-elpa', which starts with `(require 'package)'.  With
+;; package-quickstart nothing else needs package.el at startup (activation
+;; uses the small package-activate.el), so the first `use-package' in init
+;; (no-littering's) loaded all of package.el for nothing: ~140 ms, which the
+;; bench showed as no-littering's body (166 ms) plus `use-package-ensure-elpa'
+;; self time.  The checks themselves are free once it is loaded; only the
+;; load costs.  Keeping ensure on, rather than limiting it to the updater, keeps
+;; the behaviour that a newly declared package installs on the next start.
+;;
+;; The `load-path' test covers what the activated list does not: packages built
+;; into Emacs (which-key, transient, lua-mode), whose stock check is
+;; `package-built-in-p'.  A package whose library name differs from its
+;; package name just falls through to the stock path, which is correct, only
+;; not free.
+;;
+;; Saved: see the 2026-11 numbers in emacs_bench.py label no-elpaca-2.
+;;
+;; Delete when: `use-package-ensure-elpa' checks `package-activated-list'
+;; before requiring package.el.
+
+(defun perf/use-package-ensure (name args state &rest rest)
+  "Like `use-package-ensure-elpa', but skip package.el for present packages."
+  (unless (let ((present t))
+            (dolist (ensure args present)
+              (let ((pkg (if (eq ensure t) (use-package-as-symbol name) ensure)))
+                (unless (and pkg (symbolp pkg)
+                             (or (memq pkg package-activated-list)
+                                 (locate-library (symbol-name pkg))))
+                  (setq present nil)))))
+    (apply #'use-package-ensure-elpa name args state rest)))
+
+(setq use-package-ensure-function #'perf/use-package-ensure)
+
 (provide 'init-perf)
 ;;; init-perf.el ends here
