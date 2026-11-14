@@ -38,11 +38,11 @@
 ;;
 ;; Why: elpaca finds a package's main file (to read Package-Requires) with
 ;; `directory-files' at the top of the source dir and, failing that, a recursive
-;; walk of the *entire* checkout, in Lisp, on every start.  Two packages here
-;; live inside a huge repository: cmake-mode inside CMake's own (261 MB, 36k
-;; files; the walk alone was ~310 ms).  Declaring `:main' makes elpaca skip the
-;; walk.  (track-changes, which lived inside a clone of Emacs itself, was the
-;; other; it now comes built in, see init-programming.el.)
+;; walk of the *entire* checkout, in Lisp, on every start.  cmake-mode lives
+;; inside a huge repository, CMake's own (261 MB, 36k files; the walk alone was
+;; ~310 ms).  Declaring `:main' makes elpaca skip the walk.  (track-changes,
+;; which lived inside a clone of Emacs itself, was the other; it now comes built
+;; in, see init-programming.el.)
 ;;
 ;; Why a list and not a rule derived from the recipe's `:files': MELPA's
 ;; default `:files' includes "lisp/*.el" for every package, so a subdirectory
