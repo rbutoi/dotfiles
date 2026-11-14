@@ -18,7 +18,9 @@
                                       'my/gh-web-searches)))))
 
 ;;; AI
-(use-package track-changes)
+;; Built in since Emacs 30.  From GNU ELPA, elpaca cloned all of Emacs's
+;; repository for it (374 MB) and walked it on every start.
+(use-package track-changes :ensure nil)
 (use-package copilot                    ; GitHub Copilot
   :disabled
   :after (track-changes corfu)

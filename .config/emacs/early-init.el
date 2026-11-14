@@ -7,6 +7,15 @@
 
 (load "early-init-work.el" :noerror :nomessage)
 
+;; https://github.com/emacscollective/no-littering#native-compilation-cache
+;; First, before anything compiled is loaded: a file loaded before the redirect
+;; is looked up in the default eln-cache/, misses, and is native-compiled again
+;; (into var/eln-cache/) on every start.  elpaca's own four files were, each
+;; time, when this sat below the elpaca bootstrap.
+(startup-redirect-eln-cache
+ (convert-standard-filename
+  (expand-file-name  "var/eln-cache/" user-emacs-directory)))
+
 (setq my/original-gc-cons-threshold  gc-cons-threshold
       gc-cons-threshold              most-positive-fixnum)
 (add-hook 'emacs-startup-hook
@@ -35,11 +44,6 @@
   :init
   (auto-compile-on-load-mode)
   (auto-compile-on-save-mode))
-
-;; https://github.com/emacscollective/no-littering#native-compilation-cache
-(startup-redirect-eln-cache
- (convert-standard-filename
-  (expand-file-name  "var/eln-cache/" user-emacs-directory)))
 
 ;; UI settings before initial frame is created
 (setq initial-frame-alist               ; frame size and position
