@@ -1,7 +1,6 @@
 
 # tap repositories and their packages
 
-tap 'homebrew/core'
 brew 'aichat' # All-in-one AI-Powered CLI Chat & Copilot
 brew 'astroterm' # Planetarium for your terminal
 brew 'babelfish' # Translate bash scripts to fish
@@ -115,7 +114,6 @@ brew 'zig' # Programming language designed for robustness, optimality, and clari
 brew 'zls' # Language Server for Zig
 brew 'zoxide' # Shell extension to navigate your filesystem faster
 
-tap 'homebrew/cask'
 cask '1password' # Password manager that keeps all passwords secure behind one password
 cask 'activitywatch' # Time tracker
 cask 'alt-tab' # Enable Windows-like alt-tab
