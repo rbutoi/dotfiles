@@ -26,6 +26,20 @@
           insert-directory-program  "gls" ; gnu coreutils
           manual-program            "gman"))
 
+;; Emacs started from the Dock/launchd inherits only /usr/bin:/bin:/usr/sbin:/sbin, so
+;; magit-delta failed with "Searching for program: No such file or directory, delta"
+;; (rg, gls etc. were equally invisible). exec-path-from-shell (commented out below) would
+;; fix it by spawning a fish at startup, which costs real time; the dirs are fixed and
+;; known, so add them directly. mise's shims, not its install dirs: they survive version
+;; bumps, and run through /opt/homebrew/bin/mise.
+(when (eq system-type 'darwin)
+  (dolist (dir (reverse (list "/opt/homebrew/bin" "/opt/homebrew/sbin"
+                              (expand-file-name "~/.local/bin")
+                              (expand-file-name "~/.local/share/mise/shims"))))
+    (when (file-directory-p dir)
+      (add-to-list 'exec-path dir)
+      (setenv "PATH" (concat dir ":" (getenv "PATH"))))))
+
 (when use-package-verbose
   (add-hook 'emacs-startup-hook
             (lambda ()
