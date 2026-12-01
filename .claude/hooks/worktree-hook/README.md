@@ -48,6 +48,23 @@ The `SessionStart` entry is optional: it is the nudge about finished workspaces 
   another; git judges what remains as a branch name. A new worktree starts from origin's default
   branch, freshly fetched, and falls back to the local `HEAD` when there is no origin, it can't be
   reached, or `worktree.baseRef` is `head`.
+- **git-cow, when it is on `PATH`.** [git-cow](https://github.com/gabrielkoerich/git-cow)
+  (`cargo install git-cow`) makes the worktree as a copy-on-write clone of the main checkout, with
+  its ignored folders such as `node_modules` and build output. The files cost no disk and no time to
+  write, and the first install and build start warm. git-cow keeps one extra checkout for this at
+  `.claude/worktrees/.git-cow/<repo>`, and it falls back to a plain checkout where the filesystem
+  can't clone (APFS, btrfs and XFS can). Without git-cow the hook runs `git worktree add`.
+  Before each clone, the hook deletes Rush's `common/temp/rush-recycler` in the background.
+  `install-run.js` moves a whole `node_modules` there whenever Node's version changes and never
+  empties it, and every clone would copy it.
+- **A creation that stopped partway is finished on re-entry.** git-cow registers the worktree
+  before it fills it and writes the index last, and Claude kills the hook's whole process tree when
+  it exits. A worktree with no index is such a leftover. The hook waits for a fill that still holds
+  git-cow's lock, then restores the missing files from the branch with a warning.
+- **A cloned rush install is moved to the new path.** Rush's `common/temp/last-install.flag`, pnpm's
+  workspace state and the `node_modules/.bin` shims record the checkout's absolute path. Left as
+  cloned, `rush install` redoes the whole install, and the shims load packages from the checkout
+  the clone came from. The hook replaces that path with the worktree's in those files.
 - **Re-entering a name resumes it**, whatever branch the worktree is on. A worktree deleted by hand
   has its stale registration pruned. A path occupied by something that is *not* a worktree (debris
   from a tool whose cwd was a removed worktree, such as a package install) is cleared: a tree of
@@ -59,7 +76,10 @@ The `SessionStart` entry is optional: it is the nudge about finished workspaces 
   that isn't a repo, succeeds quietly. git: no `--force`, and a worktree that is not on a
   `worktree-*` branch the hook named (it was moved onto a feature branch, or detached) is left in place
   with a message saying how to remove it by hand, since that is where the real work lives. The branch
-  it did name is deleted with `-d`, which keeps one with unmerged commits. `ExitWorktree`'s own check is git-based and refuses a
+  it did name is deleted with `-d`, which keeps one with unmerged commits. A clean, unlocked worktree
+  without submodules is deleted in the background, as a jj workspace is (below), since one with
+  `node_modules` can take tens of seconds; anything else goes to `git worktree remove`, which judges
+  it. `ExitWorktree`'s own check is git-based and refuses a
   jj workspace unless `discard_changes: true` is passed; the hook's guard is the real one.
 
 ## Finished workspaces

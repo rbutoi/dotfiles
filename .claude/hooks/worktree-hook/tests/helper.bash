@@ -18,9 +18,23 @@ setup() {
   mkdir -p "$home"
 }
 
-# create_in <cwd> <name> / remove_at <path>: the hook as Claude calls it, JSON on stdin.
-create_in() { jq -n --arg cwd "$1" --arg name "$2" '{hook_event_name:"WorktreeCreate",cwd:$cwd,name:$name}' | env HOME="$home" "$hook"; }
-remove_at() { jq -n --arg p "$1" '{hook_event_name:"WorktreeRemove",worktree_path:$p}' | env HOME="$home" "$hook"; }
+# create_in <cwd> <name> / remove_at <path>: the hook as Claude calls it, JSON on stdin. Set
+# `hook_path` to give the hook alone a different PATH.
+create_in() { jq -n --arg cwd "$1" --arg name "$2" '{hook_event_name:"WorktreeCreate",cwd:$cwd,name:$name}' | env HOME="$home" PATH="${hook_path:-$PATH}" "$hook"; }
+remove_at() { jq -n --arg p "$1" '{hook_event_name:"WorktreeRemove",worktree_path:$p}' | env HOME="$home" PATH="${hook_path:-$PATH}" "$hook"; }
+
+# stub_rm: a directory holding an `rm` that does nothing, which keeps a background delete's
+# directory around to inspect.
+stub_rm() {
+  mkdir -p "$BATS_TEST_TMPDIR/stub"
+  printf '#!/bin/sh\nexit 0\n' >"$BATS_TEST_TMPDIR/stub/rm" && chmod +x "$BATS_TEST_TMPDIR/stub/rm"
+  printf '%s' "$BATS_TEST_TMPDIR/stub"
+}
+
+# git_ignore <repo> <pattern>...: commit a .gitignore with these patterns.
+git_ignore() {
+  printf '%s\n' "${@:2}" >"$1/.gitignore" && git -C "$1" add .gitignore && gc -C "$1" commit -q -m ignore
+}
 
 # Physical path: git and jj report /private/var where the fixture says /var (macOS tmp).
 phys() { (cd "$1" && pwd -P); }
