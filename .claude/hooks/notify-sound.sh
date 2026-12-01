@@ -29,7 +29,7 @@ if [ -n "${CLAUDE_NOTIFY_DEBUG:-}" ]; then
 fi
 
 case "$type" in
-  idle_prompt) sound=Glass ;;
+  idle_prompt) sound=Hero ;;
   permission_prompt | worker_permission_prompt | elicitation_dialog | agent_needs_input) sound=Funk ;;
   *) exit 0 ;;
 esac
