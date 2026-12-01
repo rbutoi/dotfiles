@@ -528,14 +528,52 @@ def create_git(cwd, raw_name):
 
     # A surviving branch keeps its commits: check it out again, since `-b` refuses to reuse a name.
     reuse = git(root, "show-ref", "--verify", "--quiet", "refs/heads/" + branch).returncode == 0
-    args = ["worktree", "add", path, branch] if reuse else ["worktree", "add", "-b", branch, path, resolve_base(root)]
-    added = git(root, *args)
+    args = [path, branch] if reuse else ["-b", branch, path, resolve_base(root)]
+    # git-cow takes `git worktree add`'s arguments and makes a copy-on-write clone.
+    added = git(root, *(["cow", "add"] if shutil.which("git-cow") else ["worktree", "add"]), *args)
     if added.returncode and not reuse:
         # `add -b` makes the branch before anything else can fail (an unwritable parent, a full
         # disk), so a failure must not strand a branch with no worktree for the next attempt.
         git(root, "branch", "-D", branch)
     must(added, "git worktree add")
+    relocate_rush(path)
     return path
+
+
+def relocate_rush(path):
+    """Point a cloned rush install's recorded checkout path at the worktree at `path`."""
+    path = os.path.realpath(path)
+    temp = os.path.join(path, "common", "temp")
+    flag = os.path.join(temp, "last-install.flag")
+    state = os.path.join(temp, "node_modules", ".pnpm-workspace-state-v1.json")
+    try:
+        with open(flag) as f:
+            old = json.load(f)["rushJsonFolder"]
+        with open(state) as f:
+            projects = json.load(f)["projects"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if old == path:
+        return
+    pnpm = os.path.join(temp, "node_modules", ".pnpm")
+    # A store package's dependencies are symlinks to other packages, so only real folders count.
+    packages = [d for pattern in ("*/node_modules/*", "*/node_modules/@*/*")
+                for d in glob.glob(os.path.join(glob.escape(pnpm), pattern)) if not os.path.islink(d)]
+    owners = [os.path.join(path, os.path.relpath(p, old)) for p in projects] + [pnpm] + packages
+    files = [flag, state, os.path.join(temp, "pnpmfileSettings.json")]
+    files += [f for o in owners for f in glob.glob(os.path.join(glob.escape(o), "node_modules", ".bin", "*"))]
+    # The old root only as a whole path component, so `<old>2/...` is left alone.
+    pattern = re.compile(re.escape(old.encode()) + rb'(?=[/"])')
+    for name in files:
+        try:
+            with open(name, "rb") as f:
+                data = f.read()
+            new = pattern.sub(lambda _: path.encode(), data)
+            if new != data:
+                with open(name, "wb") as f:
+                    f.write(new)
+        except OSError:
+            pass
 
 
 def remove_git(path):
@@ -548,10 +586,28 @@ def remove_git(path):
     if not branch.startswith(BRANCH_PREFIX):
         die("left in place: it is on %s, not a branch this hook created; remove it yourself with "
             "`git worktree remove %s` when it is finished" % (branch or "no branch", path))
-    # No --force: a worktree with uncommitted files is refused, mirroring the jj side.
-    must(git(root, "worktree", "remove", path), "git worktree remove")
+    admin = deletable_in_background(path)
+    if admin:
+        discard(path)
+        shutil.rmtree(admin)
+    else:
+        # No --force: git refuses a worktree with uncommitted files, mirroring the jj side.
+        must(git(root, "worktree", "remove", path), "git worktree remove")
     # `-d` keeps the branch if it has unmerged commits.
     git(root, "branch", "-d", branch)
+
+
+def deletable_in_background(path):
+    """The admin directory of the linked worktree rooted at `path` when deleting it is all that
+    `git worktree remove` would do (clean, unlocked, no submodules), else None."""
+    dirs = out(git(path, "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-dir", "--show-toplevel"))
+    if not dirs:
+        return None
+    common, admin, top = dirs.splitlines()
+    if (os.path.dirname(admin) != os.path.join(common, "worktrees") or top != os.path.realpath(path)
+            or any(os.path.exists(os.path.join(admin, f)) for f in ("locked", "modules"))):
+        return None
+    return admin if out(git(path, "status", "--porcelain", "--ignore-submodules=none")) == "" else None
 
 
 # ---- hook -----------------------------------------------------------------------------------

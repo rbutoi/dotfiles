@@ -174,9 +174,8 @@ new_repo_behind_origin() {
   repo=$(new_repo)
   ws=$(create_in "$repo" feat)
   # A shell left standing in the renamed directory runs mise there, and mise fails on a config it
-  # has not trusted at that path. A stub `rm` keeps the directory around to inspect.
-  mkdir -p "$ws/.config/mise/conf.d" "$ws/mise/conf.d" "$ws/.mise/conf.d" "$BATS_TEST_TMPDIR/stub"
-  printf '#!/bin/sh\nexit 0\n' >"$BATS_TEST_TMPDIR/stub/rm" && chmod +x "$BATS_TEST_TMPDIR/stub/rm"
+  # has not trusted at that path.
+  mkdir -p "$ws/.config/mise/conf.d" "$ws/mise/conf.d" "$ws/.mise/conf.d"
   for f in mise.toml .mise.toml mise.local.toml .config/mise.toml \
     .config/mise/config.toml .config/mise/config.local.toml .config/mise/conf.d/x.toml \
     mise/config.toml mise/conf.d/x.toml .mise/config.toml .mise/conf.d/x.toml; do
@@ -184,7 +183,7 @@ new_repo_behind_origin() {
   done
   printf 'keep\n' >"$ws/mise/notes.txt"
   (cd "$ws" && jj commit -m 'tool configs' >/dev/null 2>&1)
-  run bash -c 'jq -n --arg p "$1" '"'"'{hook_event_name:"WorktreeRemove",worktree_path:$p}'"'"' | env HOME="$2" PATH="$3:$PATH" "$4"' _ "$ws" "$home" "$BATS_TEST_TMPDIR/stub" "$hook"
+  hook_path="$(stub_rm):$PATH" run remove_at "$ws"
   [ "$status" -eq 0 ]
   trash=$(ls -d "$BATS_TEST_TMPDIR"/.*.removing-* | head -1)
   [ -z "$(find "$trash" -name '*.toml' -not -path '*/.jj/*' -not -path '*/.git/*')" ]
@@ -424,6 +423,49 @@ new_repo_behind_origin() {
   [ "$status" -eq 0 ]
 }
 
+@test "git repo: with git-cow, the new worktree gets the checkout's ignored folders" {
+  command -v git-cow >/dev/null || skip "git-cow is not installed"
+  repo=$(new_git_repo)
+  git_ignore "$repo" build/
+  mkdir -p "$repo/build" && printf 'cached\n' >"$repo/build/out.txt"
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "$(cat "${lines[-1]}/build/out.txt")" = cached ]
+  [ "$(branch_of "${lines[-1]}")" = worktree-feat ]
+}
+
+@test "git repo: without git-cow, a plain worktree is made" {
+  repo=$(new_git_repo)
+  git_ignore "$repo" build/
+  mkdir -p "$repo/build" && printf 'cached\n' >"$repo/build/out.txt"
+  hook_path="$(dirname "$(command -v git)"):$(dirname "$(command -v python3)"):/usr/bin:/bin" run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "$(branch_of "${lines[-1]}")" = worktree-feat ]
+  [ ! -e "${lines[-1]}/build" ]
+}
+
+@test "git repo: a cloned rush install names the new worktree, not the checkout it came from" {
+  command -v git-cow >/dev/null || skip "git-cow is not installed"
+  repo=$(new_git_repo)
+  git_ignore "$repo" common/temp/ node_modules/
+  r=$(phys "$repo")
+  pnpm="$repo/common/temp/node_modules/.pnpm"
+  mkdir -p "$repo/app/node_modules/.bin" "$pnpm/x@1/node_modules/x/node_modules/.bin"
+  printf '{"rushJsonFolder": "%s"}\n' "$r" >"$repo/common/temp/last-install.flag"
+  printf '{"projects": {"%s/common/temp": {}, "%s/app": {}}}\n' "$r" "$r" >"$repo/common/temp/node_modules/.pnpm-workspace-state-v1.json"
+  printf 'NODE_PATH="%s/common/temp/node_modules" OTHER="%s2/x"\n' "$r" "$r" >"$repo/app/node_modules/.bin/tool"
+  printf 'NODE_PATH="%s/common/temp/node_modules"\n' "$r" >"$pnpm/x@1/node_modules/x/node_modules/.bin/y"
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  wt=$(phys "${lines[-1]}")
+  [ "$(cat "$wt/app/node_modules/.bin/tool")" = "NODE_PATH=\"$wt/common/temp/node_modules\" OTHER=\"${r}2/x\"" ]
+  grep -q "\"$wt\"" "$wt/common/temp/last-install.flag"
+  grep -q "\"$wt/app\"" "$wt/common/temp/node_modules/.pnpm-workspace-state-v1.json"
+  grep -q "$wt/common" "$wt/common/temp/node_modules/.pnpm/x@1/node_modules/x/node_modules/.bin/y"
+  # The checkout it was cloned from keeps its own paths.
+  grep -q "\"$r\"" "$repo/common/temp/last-install.flag"
+}
+
 @test "neither jj nor git: fails with a message instead of printing nothing" {
   mkdir -p "$BATS_TEST_TMPDIR/plain"
   run create_in "$BATS_TEST_TMPDIR/plain" feat
@@ -475,6 +517,37 @@ new_repo_behind_origin() {
   [ "$status" -eq 0 ]
   [ ! -d "$ws" ]
   [ -z "$(git -C "$repo" branch --list worktree-feat)" ]
+}
+
+@test "git repo: removing renames the directory away at once and leaves the delete to the background" {
+  repo=$(new_git_repo)
+  git_ignore "$repo" node_modules
+  ws=$(create_in "$repo" feat)
+  mkdir -p "$ws/node_modules/pkg" && printf 'x' >"$ws/node_modules/pkg/f.js"
+  # Only the background delete leaves the renamed directory for a stub `rm` to keep.
+  hook_path="$(stub_rm):$PATH" run remove_at "$ws"
+  [ "$status" -eq 0 ]
+  [ ! -e "$ws" ]
+  [ -f "$(dirname "$ws")"/.feat.removing-*/node_modules/pkg/f.js ]
+  [ -z "$(git -C "$repo" branch --list worktree-feat)" ]
+  [ -z "$(git -C "$repo" worktree list --porcelain | grep "^worktree $ws\$")" ]
+}
+
+@test "git repo: a locked worktree is left to git, which refuses it" {
+  repo=$(new_git_repo)
+  ws=$(create_in "$repo" feat)
+  git -C "$repo" worktree lock "$ws"
+  run remove_at "$ws"
+  [ "$status" -ne 0 ]
+  [ -d "$ws" ]
+}
+
+@test "remove: the main checkout on a worktree-* branch is refused, not deleted" {
+  repo=$(new_git_repo)
+  git -C "$repo" switch -q -c worktree-main
+  run remove_at "$repo"
+  [ "$status" -ne 0 ]
+  [ -d "$repo/.git" ]
 }
 
 @test "git repo: refuses to remove a worktree with uncommitted files" {
