@@ -1,10 +1,6 @@
 # https://github.com/xenodium/agent-shell
 .agent-shell/
 
-# machine-local override; belongs in private-dots, but `dot` symlinks this dir
-# as a whole, so a stray one here would land in the working tree
-.config/git-maintenance/config.local.toml
-
 # zsh completion cache. Belongs in $HOME, never here — but something wrote one
 # into this dir once, and `dot` then tried to symlink it over the real ~/.zcompdump
 .zcompdump

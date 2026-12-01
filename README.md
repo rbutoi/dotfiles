@@ -31,6 +31,3 @@ end
 ```
 
 Afterwards, `dotup` (see `.config/fish/config.fish`) is `dot update --skip-pull`.
-
-Background git fetch and maintenance is a separate opt-in per machine; see the
-header of `.config/git-maintenance/config.toml`.
