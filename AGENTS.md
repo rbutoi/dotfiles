@@ -47,10 +47,6 @@ emacs_bench.py run [--restart] --label X   # time startup (and a real restart-em
 emacs_bench.py ab <worktree>/.config/emacs   # judge a change: this config vs another, interleaved run by run
 emacs_bench.py profile [--functions elpaca] [--restart]   # where startup (and shutdown) time goes
 
-git_maintenance_tick.py --status       # background fetch/maintenance: what's scheduled, what's stale
-git_maintenance_tick.py --dry-run
-git_maintenance_tick.py --force --repo ~/dev/x
-
 slack_sections.py login <workspace>    # Slack sidebar sections and notification levels as TOML; configs in ~/.config/slack-sections (private-dots)
 slack_sections.py plan|apply|pull      # apply shows a before -> after table and asks once; pull asks before rewriting the file
 ```
@@ -73,7 +69,7 @@ Everything else is checked by hand with the tools mise already installs:
 
 ## Live vs. dormant
 
-- **Active:** `.config/{fish,git,git-maintenance,mise,emacs,zed,tmux,skhd,ghostty,gitu,opencode,llama}`,
+- **Active:** `.config/{fish,git,mise,emacs,zed,tmux,skhd,ghostty,gitu,opencode,llama}`,
   `.local/bin/`, `Library/LaunchAgents/`, `.zshrc`, `.bashrc`.
 - **Dormant:** the Linux desktop stack — `sway`, `i3blocks`, `polybar`, `waybar`, `rofi`,
   `wofi`, `xmonad`, `dunst`/`mako`, `pacman*`, `.config/systemd/`, `.mail/`, and most of
@@ -142,8 +138,7 @@ session started there. Adding a pattern does not unlink anything already linked 
 file still exists here, so nothing dangles — so follow it with `dot prune`.
 
 **Machine- and work-specific values live in `private-dots` and are included, never merged
-into tracked files:** `.config/git/config` includes `~/.config/git/config.local`;
-git-maintenance merges `config.local.toml` over its `config.toml`; Emacs `early-init.el`
+into tracked files:** `.config/git/config` includes `~/.config/git/config.local`; Emacs `early-init.el`
 does `(load "early-init-work.el" :noerror)`. Follow that pattern for anything host- or
 employer-specific.
 
@@ -168,11 +163,10 @@ their in-progress files must not land in your commit.
 
 **Comments carry the reasoning.** Configs and the `.local/bin` scripts document *why* a
 choice was made — which upstream bug forced it, which obvious alternative was rejected and
-what broke (see the `git_maintenance_tick.py` docstring, `.config/git/config`'s notes on
+what broke (see `.config/git/config`'s notes on
 delta and difftastic, `prs-restale.fish` on OSC-8 links). Preserve and extend those notes
 when you touch the code; new `.local/bin` scripts are expected to open with the same kind
 of design docstring.
 
 **Careful with stray files in the repo root:** `dot` will happily symlink one over its
-real `$HOME` counterpart. `.gitignore` already blocks known offenders (`.zcompdump*`,
-`.config/git-maintenance/config.local.toml`) — read its comments before adding files there.
+real `$HOME` counterpart. `.gitignore` already blocks known offenders (`.zcompdump*`) — read its comments before adding files there.
