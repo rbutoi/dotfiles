@@ -161,6 +161,10 @@ commit, without waiting to be asked. Stage by path (`git add <files you changed>
 `git add -A` or `commit -a`: other sessions and the user edit this tree at the same time, and
 their in-progress files must not land in your commit.
 
+This covers edits made through a symlink as well. A session running in another repo can change
+`~/.claude/...` or `~/.config/...` and land the edit here without ever loading this file, so commit
+it in this repo in the same session (`git -C ~/dev/dotfiles ...`).
+
 **Comments carry the reasoning.** Configs and the `.local/bin` scripts document *why* a
 choice was made — which upstream bug forced it, which obvious alternative was rejected and
 what broke (see `.config/git/config`'s notes on
