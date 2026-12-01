@@ -273,6 +273,42 @@ new_repo_behind_origin() {
   [ -f "$first/wip.txt" ]
 }
 
+@test "git repo: re-entering a worktree whose creation stopped before the index restores its files" {
+  repo=$(new_git_repo)
+  printf 'a\n' >"$repo/a.txt" && git -C "$repo" add a.txt && gc -C "$repo" commit -q -m a
+  path=$(create_in "$repo" feat)
+  printf 'cached\n' >"$path/untracked.txt"
+  rm "$(git -C "$path" rev-parse --git-path index)" "$path/a.txt"
+  run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$path" ]
+  [[ "$output" == *"stopped before it finished"* ]]
+  [ "$(cat "$path/a.txt")" = a ]
+  [ -f "$path/untracked.txt" ]
+  [ "$(git -C "$path" status --porcelain --untracked-files=no)" = "" ]
+}
+
+@test "git repo: re-entering a worktree that git-cow is still filling waits for the fill" {
+  repo=$(new_git_repo)
+  path=$(create_in "$repo" feat)
+  index=$(git -C "$path" rev-parse --path-format=absolute --git-path index)
+  mv "$index" "$BATS_TEST_TMPDIR/index"
+  lock="$(dirname "$path")/.git-cow/.$(basename "$repo").lock"
+  mkdir -p "$(dirname "$lock")" && : >"$lock"
+  # A stand-in for git-cow: hold the template lock, then write the index and let go.
+  python3 -c 'import fcntl, os, sys, time
+f = open(sys.argv[1]); fcntl.flock(f, fcntl.LOCK_EX); open(sys.argv[2] + ".held", "w").close()
+time.sleep(1); os.rename(sys.argv[3], sys.argv[2])' "$lock" "$index" "$BATS_TEST_TMPDIR/index" &
+  until [ -e "$index.held" ]; do sleep 0.05; done
+  run create_in "$repo" feat
+  # The fill wrote the index before the hook answered, and the hook restored nothing itself.
+  [ -e "$index" ]
+  wait
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$path" ]
+  [[ "$output" != *"stopped before it finished"* ]]
+}
+
 @test "git repo: resumes a worktree that is on a branch not named after it" {
   # A worktree's branch is often renamed to a ticket-style name after it is made, so the directory
   # name alone has to identify it.
@@ -432,6 +468,23 @@ new_repo_behind_origin() {
   [ "$status" -eq 0 ]
   [ "$(cat "${lines[-1]}/build/out.txt")" = cached ]
   [ "$(branch_of "${lines[-1]}")" = worktree-feat ]
+}
+
+@test "git repo: with git-cow, Rush's trash folder is emptied before it is cloned" {
+  command -v git-cow >/dev/null || skip "git-cow is not installed"
+  repo=$(new_git_repo)
+  git_ignore "$repo" common/temp/
+  mkdir -p "$repo/common/temp/rush-recycler/install-run-1"
+  printf 'old\n' >"$repo/common/temp/rush-recycler/install-run-1/x"
+  printf 'kept\n' >"$repo/common/temp/keep.txt"
+  hook_path="$(stub_rm):$PATH" run create_in "$repo" feat
+  [ "$status" -eq 0 ]
+  [ "$(cat "${lines[-1]}/common/temp/keep.txt")" = kept ]
+  [ ! -e "${lines[-1]}/common/temp/rush-recycler" ]
+  [ ! -e "$repo/common/temp/rush-recycler" ]
+  # Renamed into .git for the background delete, never next to the folders git-cow clones.
+  [ "$(ls -A "$repo/common/temp")" = keep.txt ]
+  [ -f "$repo"/.git/.rush-recycler.removing-*/install-run-1/x ]
 }
 
 @test "git repo: without git-cow, a plain worktree is made" {

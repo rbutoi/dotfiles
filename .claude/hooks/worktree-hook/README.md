@@ -54,6 +54,13 @@ The `SessionStart` entry is optional: it is the nudge about finished workspaces 
   write, and the first install and build start warm. git-cow keeps one extra checkout for this at
   `.claude/worktrees/.git-cow/<repo>`, and it falls back to a plain checkout where the filesystem
   can't clone (APFS, btrfs and XFS can). Without git-cow the hook runs `git worktree add`.
+  Before each clone, the hook deletes Rush's `common/temp/rush-recycler` in the background.
+  `install-run.js` moves a whole `node_modules` there whenever Node's version changes and never
+  empties it, and every clone would copy it.
+- **A creation that stopped partway is finished on re-entry.** git-cow registers the worktree
+  before it fills it and writes the index last, and Claude kills the hook's whole process tree when
+  it exits. A worktree with no index is such a leftover. The hook waits for a fill that still holds
+  git-cow's lock, then restores the missing files from the branch with a warning.
 - **A cloned rush install is moved to the new path.** Rush's `common/temp/last-install.flag`, pnpm's
   workspace state and the `node_modules/.bin` shims record the checkout's absolute path. Left as
   cloned, `rush install` redoes the whole install, and the shims load packages from the checkout

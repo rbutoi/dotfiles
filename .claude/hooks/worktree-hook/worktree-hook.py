@@ -12,6 +12,7 @@ a workspace"): `prune [--dry-run] [--yes]` lists and removes workspaces whose wo
 elsewhere, `land [<workspace>]` folds one's work into `default` and removes it, and `nudge` is a
 SessionStart hook that says in one line when there are any finished ones.
 """
+import fcntl
 import functools
 import glob
 import json
@@ -359,12 +360,13 @@ def create_jj(cwd, root, raw_name):
     return path
 
 
-def discard(path):
+def discard(path, into=None):
     """Delete a directory without making anyone wait for it: rename it out of the way, which is
     instant, and let `rm -rf` finish in the background. A workspace with node_modules can take tens of
-    seconds to delete, and nothing needs its files again."""
+    seconds to delete, and nothing needs its files again. The rename lands in `into`, by default the
+    directory's parent, which must be on the same filesystem."""
     parent, base = os.path.split(path.rstrip(os.sep))
-    trash = os.path.join(parent, ".%s.removing-%d" % (base, os.getpid()))
+    trash = os.path.join(into or parent, ".%s.removing-%d" % (base, os.getpid()))
     os.rename(path, trash)
     # A session's shell can be left standing in the renamed directory until its cwd is reset, and
     # mise refuses to read a config it has not trusted at that new path, so every hook that fires in
@@ -521,6 +523,8 @@ def create_git(cwd, raw_name):
     # `--worktree <name>` re-enters a worktree that is already there — whatever branch it is on —
     # rather than failing because the name is taken. `worktree list` prints physical paths.
     if name and os.path.isdir(path) and os.path.realpath(path) in registered:
+        finish_filling(root, path)
+        relocate_rush(path)
         return path
     if not name or git(root, "check-ref-format", "refs/heads/" + branch).returncode:
         die("'%s' cannot be used as a worktree name" % raw_name)
@@ -529,8 +533,11 @@ def create_git(cwd, raw_name):
     # A surviving branch keeps its commits: check it out again, since `-b` refuses to reuse a name.
     reuse = git(root, "show-ref", "--verify", "--quiet", "refs/heads/" + branch).returncode == 0
     args = [path, branch] if reuse else ["-b", branch, path, resolve_base(root)]
+    cow = shutil.which("git-cow")
+    if cow:
+        empty_rush_recycler(root)
     # git-cow takes `git worktree add`'s arguments and makes a copy-on-write clone.
-    added = git(root, *(["cow", "add"] if shutil.which("git-cow") else ["worktree", "add"]), *args)
+    added = git(root, *(["cow", "add"] if cow else ["worktree", "add"]), *args)
     if added.returncode and not reuse:
         # `add -b` makes the branch before anything else can fail (an unwritable parent, a full
         # disk), so a failure must not strand a branch with no worktree for the next attempt.
@@ -538,6 +545,47 @@ def create_git(cwd, raw_name):
     must(added, "git worktree add")
     relocate_rush(path)
     return path
+
+
+def finish_filling(root, path):
+    """Complete the worktree at `path` if its creation stopped before writing the index.
+
+    git-cow registers a worktree before it clones the files in and writes the index last, so a create
+    that is stopped partway (Claude kills the hook's whole process tree when it exits) leaves a
+    registered worktree with files missing and every tracked file staged as deleted. A fill still
+    running holds git-cow's template lock, so wait for that first."""
+    index = out(git(path, "rev-parse", "--path-format=absolute", "--git-path", "index"))
+    if not index or os.path.exists(index):
+        return
+    lock = os.path.join(os.path.dirname(path), ".git-cow", ".%s.lock" % os.path.basename(root))
+    try:
+        with open(lock) as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+    except OSError:
+        pass
+    if os.path.exists(index):
+        return
+    warn("the creation of %s stopped before it finished; restoring its files from %s"
+         % (path, out(git(path, "rev-parse", "--abbrev-ref", "HEAD")) or "HEAD"))
+    # The mixed reset builds the index and hashes the files already there; the hard one then writes
+    # only those that are missing or differ.
+    must(git(path, "reset", "-q"), "git reset")
+    must(git(path, "reset", "--hard", "-q"), "git reset --hard")
+
+
+def empty_rush_recycler(root):
+    """Delete Rush's trash folder in the checkout git-cow clones ignored folders from.
+
+    `common/scripts/install-run.js` moves its whole node_modules there whenever Node's version changes
+    and never deletes it, so the folder grows by thousands of files at a time, and git-cow copies all
+    of them into its extra checkout and every worktree. The trash goes into the repo's .git, which
+    git-cow never clones."""
+    recycler = os.path.join(root, "common", "temp", "rush-recycler")
+    if os.path.isdir(recycler) and not os.path.islink(recycler):
+        try:
+            discard(recycler, into=git_common_dir(root))
+        except OSError as e:
+            warn("could not empty %s: %s" % (recycler, e))
 
 
 def relocate_rush(path):
