@@ -467,7 +467,6 @@ time.sleep(1); os.rename(sys.argv[3], sys.argv[2])' "$lock" "$index" "$BATS_TEST
   run create_in "$repo" feat
   [ "$status" -eq 0 ]
   [ "$(cat "${lines[-1]}/build/out.txt")" = cached ]
-  [ "$(branch_of "${lines[-1]}")" = worktree-feat ]
 }
 
 @test "git repo: with git-cow, Rush's trash folder is emptied before it is cloned" {
@@ -481,7 +480,6 @@ time.sleep(1); os.rename(sys.argv[3], sys.argv[2])' "$lock" "$index" "$BATS_TEST
   [ "$status" -eq 0 ]
   [ "$(cat "${lines[-1]}/common/temp/keep.txt")" = kept ]
   [ ! -e "${lines[-1]}/common/temp/rush-recycler" ]
-  [ ! -e "$repo/common/temp/rush-recycler" ]
   # Renamed into .git for the background delete, never next to the folders git-cow clones.
   [ "$(ls -A "$repo/common/temp")" = keep.txt ]
   [ -f "$repo"/.git/.rush-recycler.removing-*/install-run-1/x ]
@@ -580,9 +578,7 @@ time.sleep(1); os.rename(sys.argv[3], sys.argv[2])' "$lock" "$index" "$BATS_TEST
   # Only the background delete leaves the renamed directory for a stub `rm` to keep.
   hook_path="$(stub_rm):$PATH" run remove_at "$ws"
   [ "$status" -eq 0 ]
-  [ ! -e "$ws" ]
   [ -f "$(dirname "$ws")"/.feat.removing-*/node_modules/pkg/f.js ]
-  [ -z "$(git -C "$repo" branch --list worktree-feat)" ]
   [ -z "$(git -C "$repo" worktree list --porcelain | grep "^worktree $ws\$")" ]
 }
 

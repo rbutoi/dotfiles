@@ -548,15 +548,11 @@ def create_git(cwd, raw_name):
 
 
 def finish_filling(root, path):
-    """Complete the worktree at `path` if its creation stopped before writing the index.
-
-    git-cow registers a worktree before it clones the files in and writes the index last, so a create
-    that is stopped partway (Claude kills the hook's whole process tree when it exits) leaves a
-    registered worktree with files missing and every tracked file staged as deleted. A fill still
-    running holds git-cow's template lock, so wait for that first."""
+    """Complete the worktree at `path` if its creation stopped before writing the index."""
     index = out(git(path, "rev-parse", "--path-format=absolute", "--git-path", "index"))
     if not index or os.path.exists(index):
         return
+    # A fill still running holds git-cow's template lock.
     lock = os.path.join(os.path.dirname(path), ".git-cow", ".%s.lock" % os.path.basename(root))
     try:
         with open(lock) as f:
@@ -565,8 +561,7 @@ def finish_filling(root, path):
         pass
     if os.path.exists(index):
         return
-    warn("the creation of %s stopped before it finished; restoring its files from %s"
-         % (path, out(git(path, "rev-parse", "--abbrev-ref", "HEAD")) or "HEAD"))
+    warn("the creation of %s stopped before it finished; restoring its files from HEAD" % path)
     # The mixed reset builds the index and hashes the files already there; the hard one then writes
     # only those that are missing or differ.
     must(git(path, "reset", "-q"), "git reset")
@@ -574,15 +569,11 @@ def finish_filling(root, path):
 
 
 def empty_rush_recycler(root):
-    """Delete Rush's trash folder in the checkout git-cow clones ignored folders from.
-
-    `common/scripts/install-run.js` moves its whole node_modules there whenever Node's version changes
-    and never deletes it, so the folder grows by thousands of files at a time, and git-cow copies all
-    of them into its extra checkout and every worktree. The trash goes into the repo's .git, which
-    git-cow never clones."""
+    """Delete Rush's trash folder in the checkout git-cow clones ignored folders from."""
     recycler = os.path.join(root, "common", "temp", "rush-recycler")
     if os.path.isdir(recycler) and not os.path.islink(recycler):
         try:
+            # Into .git, which git-cow never clones.
             discard(recycler, into=git_common_dir(root))
         except OSError as e:
             warn("could not empty %s: %s" % (recycler, e))
@@ -597,19 +588,20 @@ def relocate_rush(path):
     try:
         with open(flag) as f:
             old = json.load(f)["rushJsonFolder"]
+        if old == path:
+            return
         with open(state) as f:
             projects = json.load(f)["projects"]
     except (OSError, ValueError, KeyError, TypeError):
-        return
-    if old == path:
         return
     pnpm = os.path.join(temp, "node_modules", ".pnpm")
     # A store package's dependencies are symlinks to other packages, so only real folders count.
     packages = [d for pattern in ("*/node_modules/*", "*/node_modules/@*/*")
                 for d in glob.glob(os.path.join(glob.escape(pnpm), pattern)) if not os.path.islink(d)]
     owners = [os.path.join(path, os.path.relpath(p, old)) for p in projects] + [pnpm] + packages
-    files = [flag, state, os.path.join(temp, "pnpmfileSettings.json")]
-    files += [f for o in owners for f in glob.glob(os.path.join(glob.escape(o), "node_modules", ".bin", "*"))]
+    files = [f for o in owners for f in glob.glob(os.path.join(glob.escape(o), "node_modules", ".bin", "*"))]
+    # The flag last: it says the rewrite is done, so one cut short is redone on re-entry.
+    files += [state, os.path.join(temp, "pnpmfileSettings.json"), flag]
     # The old root only as a whole path component, so `<old>2/...` is left alone.
     pattern = re.compile(re.escape(old.encode()) + rb'(?=[/"])')
     for name in files:
