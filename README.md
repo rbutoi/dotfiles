@@ -20,14 +20,11 @@ git clone <the dotfiler fork> ~/dev/dotfiler
 # real directory it gets per-entry links, so the public generic skills and the
 # private work-specific ones (which name internal channels and repos) merge in
 # ~/.claude/skills without the private ones landing in this public repo.
-for dir in ~/.config/{emacs,fish/{conf.d,functions},zed} ~/.claude/skills
-    test -L $dir && rm -i $dir
-    mkdir -p $dir
-end
-
-# One bootstrap run with explicit paths: it creates ~/.config/dotfiler/config.toml
-# (tracked here), after which plain `dot update` reads the config itself.
-~/dev/dotfiler/bin/dot update --env ~/dev/dotfiles --env ~/dev/private-dots
+#
+# bin/dot-bootstrap makes those directories real, then runs dot once with explicit
+# paths: that run creates ~/.config/dotfiler/config.toml (tracked here), after
+# which plain `dot update` reads the config itself.
+~/dev/dotfiles/bin/dot-bootstrap
 ```
 
 Afterwards, `dotup` (see `.config/fish/config.fish`) is `dot update --skip-pull`.
