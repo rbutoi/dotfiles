@@ -121,10 +121,21 @@ rex.bind("ctrl+j>space", "pane.copy_mode.enter")
 rex.bind("ctrl+j>ctrl+space", "pane.copy_mode.enter")
 
 -- Copy mode follows tmux's emacs mode table (tmux.conf sets no mode-keys), with no vi
--- keys. Rex ships vi defaults (hjkl, v/y, w/b/e, g/G, counts, f/t, /), so the mode is
--- cleared first and everything it keeps is bound below.
-rex.unbind{ mode = "copy_mode" }
-local cm = "copy_mode/"
+-- keys. The built-in key mode is named "copy"; bindings written under any other name
+-- (an earlier "copy_mode/" was one) land in a mode nothing ever activates. Rex's config
+-- bindings stack over the client's shipped vi defaults, so those are blocked key by key:
+-- a blocked key does nothing in the mode.
+local cm = "copy/"
+rex.unbind{ mode = "copy" }
+for _, key in ipairs{
+  "h", "j", "k", "l", "w", "b", "e", "shift+w", "shift+b", "shift+e", "shift+6", "shift+4",
+  "shift+h", "shift+m", "shift+l", "ctrl+u", "ctrl+d", "ctrl+y", "g", "shift+g",
+  "shift+[", "shift+]", "v", "shift+v", "o", "y", "shift+d", "/", "shift+/",
+  "f", "shift+f", "t", "shift+t", ";", ",",
+  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+} do
+  rex.unbind(cm .. key)
+end
 local function move(key, to) rex.bind(cm .. key, "pane.copy_mode.move", { to = to }) end
 move("ctrl+f", "right")
 move("ctrl+b", "left")
