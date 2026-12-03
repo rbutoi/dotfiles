@@ -91,3 +91,13 @@ rex.bind(cm .. "ctrl+k", "pane.copy_mode.copy_to_line_end")
 rex.bind(cm .. "ctrl+s", "pane.copy_mode.search", { direction = "forward" })
 rex.bind(cm .. "ctrl+r", "pane.copy_mode.search", { direction = "backward" })
 rex.bind(cm .. "ctrl+g", "pane.copy_mode.exit")
+
+-- Personal bindings (ccm's popup, search and next) live in rex_specific.lua, which
+-- the private dotfiles link in next to this file. It is optional.
+local config_home = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")
+local specific = config_home .. "/rex/rex_specific.lua"
+local f = io.open(specific, "r")
+if f then
+  f:close()
+  dofile(specific)
+end
