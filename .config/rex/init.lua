@@ -173,7 +173,9 @@ move("pageup", "page_up")
 move("pagedown", "page_down")
 rex.bind(cm .. "esc", "pane.copy_mode.exit")
 rex.bind(cm .. "q", "pane.copy_mode.exit")
-rex.bind(cm .. "enter", "pane.copy_mode.yank")
+-- enter confirms the search prompt, and the same keypress then reached this keymap, where
+-- the yank binding ended copy mode right after every search. Yank with ctrl+w or alt+w.
+rex.unbind(cm .. "enter")
 
 -- Personal bindings (ccm's popup, search and next) live in rex_specific.lua, which
 -- the private dotfiles link in next to this file. It is optional.
