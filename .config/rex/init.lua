@@ -11,6 +11,9 @@ rex.bind("ctrl+j>ctrl+n", "client.tab.next")
 rex.bind("ctrl+j>ctrl+p", "client.tab.previous")
 rex.bind("ctrl+j>l", "client.tab.recent")
 rex.bind("ctrl+j>ctrl+l", "client.tab.recent")
+-- tmux asks "kill-window? (y/n)" first. Rex has no undo for a closed tab in this build
+-- (session.undo_close is documented but not offered), so this closes at once.
+rex.bind("ctrl+j>k", "client.tab.close")
 
 -- panes
 rex.bind("ctrl+j>f", "pane.focus_next")
