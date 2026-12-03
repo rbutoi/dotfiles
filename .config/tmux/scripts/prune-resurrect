@@ -1,13 +1,13 @@
 #!/bin/sh
-# Deletes tmux-resurrect saves older than N days (default 7): `prune-resurrect [-n] [days]`.
+# Deletes tmux-resurrect saves older than N days (default 3): `prune-resurrect [-n] [days]`.
 # -n lists what would go and deletes nothing.
 #
-# tmux-continuum autosaves every 15 minutes and resurrect writes a new tmux_resurrect_<time>.txt
-# each time. Nothing in either plugin removes them, so the folder grows by about 96 files a day.
-# tmux.conf registers this as @resurrect-hook-post-save-all, so it runs right after each save and
-# needs no scheduler of its own.
+# tmux-continuum autosaves on a timer (tmux.conf sets every five minutes) and resurrect writes a
+# new tmux_resurrect_<time>.txt each time. Nothing in resurrect, continuum or tmux-restore removes
+# them, so the folder grows by about 288 files a day at that rate. tmux.conf registers this as
+# @resurrect-hook-post-save-all, so it runs right after each save and needs no scheduler of its own.
 #
-# A week keeps enough history to reach back past a bad save: a restore wants the last save that
+# Three days keeps enough history to reach back past a bad save: a restore wants the last save that
 # still held everything, and a save written just after the server died holds almost nothing. The
 # file `last` points to is never deleted. pane_contents.tar.gz is one file that every save
 # overwrites, and it doesn't match the pattern below.
@@ -18,7 +18,7 @@ if [ "${1:-}" = "-n" ]; then
   dry=1
   shift
 fi
-days=${1:-7}
+days=${1:-3}
 case $days in
   '' | *[!0-9]*) echo "prune-resurrect: days must be a number, got '$days'" >&2; exit 1 ;;
 esac
