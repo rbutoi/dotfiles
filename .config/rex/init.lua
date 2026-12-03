@@ -9,8 +9,10 @@ rex.bind("ctrl+j>c", "client.tab.new")
 rex.bind("ctrl+j>ctrl+c", "client.tab.new")
 rex.bind("ctrl+j>ctrl+n", "client.tab.next")
 rex.bind("ctrl+j>ctrl+p", "client.tab.previous")
-rex.bind("ctrl+j>l", "client.tab.recent")
-rex.bind("ctrl+j>ctrl+l", "client.tab.recent")
+-- tmux last-window. Rex 1.0 has no tab-only "recent" action; navigate.back returns to the
+-- previous pane in any tab, and repeating it keeps going back.
+rex.bind("ctrl+j>l", "client.navigate.back")
+rex.bind("ctrl+j>ctrl+l", "client.navigate.back")
 -- tmux asks "kill-window? (y/n)" first. Rex has no undo for a closed tab in this build
 -- (session.undo_close is documented but not offered), so this closes at once.
 rex.bind("ctrl+j>k", "client.tab.close")
@@ -20,7 +22,6 @@ rex.bind("ctrl+j>f", "pane.focus_next")
 rex.bind("ctrl+j>b", "pane.focus_previous")
 rex.bind("ctrl+j>ctrl+f", "pane.focus_next")
 rex.bind("ctrl+j>ctrl+b", "pane.focus_previous")
-rex.bind("ctrl+j>shift+l", "pane.focus_recent.in_tab")
 rex.bind("ctrl+j>\\", "pane.split", { direction = "right" })
 rex.bind("ctrl+j>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>shift+-", "pane.split", { direction = "down" })
