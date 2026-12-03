@@ -144,10 +144,8 @@ rex.bind(cm .. "ctrl+s", "pane.copy_mode.search", { direction = "forward" })
 rex.bind(cm .. "ctrl+r", "pane.copy_mode.search", { direction = "backward" })
 rex.bind(cm .. "ctrl+g", "pane.copy_mode.exit")
 rex.bind(cm .. "ctrl+w", "pane.copy_mode.yank")
-rex.bind(cm .. "n", "pane.copy_mode.search_again", { direction = "forward" })
-rex.bind(cm .. "shift+n", "pane.copy_mode.search_again", { direction = "backward" })
-move("ctrl+up", "scroll_up")
-move("ctrl+down", "scroll_down")
+rex.bind(cm .. "n", "pane.copy_mode.search_again", { direction = "same" })
+rex.bind(cm .. "shift+n", "pane.copy_mode.search_again", { direction = "opposite" })
 
 -- Keys with no emacs spelling that tmux keeps in its emacs table.
 move("left", "left")
