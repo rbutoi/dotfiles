@@ -91,3 +91,90 @@ rex.bind(cm .. "ctrl+k", "pane.copy_mode.copy_to_line_end")
 rex.bind(cm .. "ctrl+s", "pane.copy_mode.search", { direction = "forward" })
 rex.bind(cm .. "ctrl+r", "pane.copy_mode.search", { direction = "backward" })
 rex.bind(cm .. "ctrl+g", "pane.copy_mode.exit")
+
+-- ccm, the Claude Code session manager: Rex wiring.
+--
+-- Add it to your Rex config with:
+--   ccm setup rex >> ~/.config/rex/init.lua
+-- then run `rex config reload`, or press your reload key.
+--
+-- It adds three keys. Alt+Shift has no Rex defaults, so they are free unless you bound
+-- them yourself:
+--   Alt+Shift+J  the popup: every session, most urgent first. Enter goes to it.
+--   Alt+Shift+K  the session that waited on you longest. Press again for the next.
+--   Alt+Shift+F  search every transcript, ended sessions included.
+--
+-- Rex has no popup like tmux's, so the picker opens in a floating layer over the pane
+-- you pressed the key in. The layer closes when ccm exits. `--pane` tells ccm which
+-- pane that was, so it can send you back to it.
+--
+-- Rex does not tell ccm which session its app shows, so ccm plays a sound for every
+-- finish in a Rex pane, even one you are looking at. Rex has no tab marks or status
+-- line for ccm to write to.
+
+local ccm = {
+  -- Where the README's install puts the binary.
+  bin = (os.getenv 'HOME' or '') .. '/.local/bin/ccm',
+}
+
+-- The id ccm gives a Rex pane. Rex ids hold colons, so a slash joins the two.
+local function pane_id(ctx)
+  return 'rex:' .. ctx.session_id .. '/' .. ctx.block_id
+end
+
+-- Rex runs the command through your login shell, so ccm finds `claude` and `fzf` on
+-- the PATH your shell sets up.
+local function popup(args)
+  return function(ctx)
+    local command = { ccm.bin }
+    for _, a in ipairs(args) do
+      table.insert(command, a)
+    end
+    table.insert(command, '--pane')
+    table.insert(command, pane_id(ctx))
+    local _, err = rex.session.new_layer {
+      session_id = ctx.session_id,
+      bounds = { 0.04, 0.05, 0.92, 0.88 },
+      focus = true,
+      layout = {
+        block = {
+          flavor = 'com.superlogical.terminal.shell',
+          label = 'ccm',
+          options = { command = command },
+        },
+      },
+    }
+    if err then
+      error(err)
+    end
+  end
+end
+
+rex.action {
+  name = 'ccm_popup',
+  title = 'ccm: sessions',
+  run = popup { 'popup' },
+}
+
+rex.action {
+  name = 'ccm_find',
+  title = 'ccm: search transcripts',
+  run = popup { 'find' },
+}
+
+rex.action {
+  name = 'ccm_next',
+  title = 'ccm: next session waiting on me',
+  run = function(ctx)
+    -- The process ends with the action, so wait for it. `ccm next` takes a moment.
+    local proc, err = rex.exec.start { ccm.bin, 'next', '--pane', pane_id(ctx) }
+    if err then
+      error(err)
+    end
+    proc:wait()
+  end,
+}
+
+rex.bind('alt+shift+j', 'ccm_popup')
+rex.bind('alt+shift+k', 'ccm_next')
+rex.bind('alt+shift+f', 'ccm_find')
