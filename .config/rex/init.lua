@@ -68,7 +68,10 @@ end
 rex.bind("ctrl+j>space", "pane.copy_mode.enter")
 rex.bind("ctrl+j>ctrl+space", "pane.copy_mode.enter")
 
--- emacs/readline keys in copy mode, on top of Rex's vi keys
+-- Copy mode follows tmux's emacs mode table (tmux.conf sets no mode-keys), with no vi
+-- keys. Rex ships vi defaults (hjkl, v/y, w/b/e, g/G, counts, f/t, /), so the mode is
+-- cleared first and everything it keeps is bound below.
+rex.unbind{ mode = "copy_mode" }
 local cm = "copy_mode/"
 local function move(key, to) rex.bind(cm .. key, "pane.copy_mode.move", { to = to }) end
 move("ctrl+f", "right")
@@ -91,6 +94,24 @@ rex.bind(cm .. "ctrl+k", "pane.copy_mode.copy_to_line_end")
 rex.bind(cm .. "ctrl+s", "pane.copy_mode.search", { direction = "forward" })
 rex.bind(cm .. "ctrl+r", "pane.copy_mode.search", { direction = "backward" })
 rex.bind(cm .. "ctrl+g", "pane.copy_mode.exit")
+rex.bind(cm .. "ctrl+w", "pane.copy_mode.yank")
+rex.bind(cm .. "n", "pane.copy_mode.search_again", { direction = "forward" })
+rex.bind(cm .. "shift+n", "pane.copy_mode.search_again", { direction = "backward" })
+move("ctrl+up", "scroll_up")
+move("ctrl+down", "scroll_down")
+
+-- Keys with no emacs spelling that tmux keeps in its emacs table.
+move("left", "left")
+move("right", "right")
+move("up", "up")
+move("down", "down")
+move("home", "line_start")
+move("end", "line_end")
+move("pageup", "page_up")
+move("pagedown", "page_down")
+rex.bind(cm .. "esc", "pane.copy_mode.exit")
+rex.bind(cm .. "q", "pane.copy_mode.exit")
+rex.bind(cm .. "enter", "pane.copy_mode.yank")
 
 -- Personal bindings (ccm's popup, search and next) live in rex_specific.lua, which
 -- the private dotfiles link in next to this file. It is optional.
