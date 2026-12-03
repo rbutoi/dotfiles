@@ -1,6 +1,10 @@
 # https://github.com/xenodium/agent-shell
 .agent-shell/
 
+# Claude Code creates a git worktree per isolated session here; each is a full checkout
+# with its own branch, never content of this repo.
+.claude/worktrees/
+
 # zsh completion cache. Belongs in $HOME, never here — but something wrote one
 # into this dir once, and `dot` then tried to symlink it over the real ~/.zcompdump
 .zcompdump
