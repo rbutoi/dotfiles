@@ -64,6 +64,55 @@ for i = 1, 9 do
   rex.bind("ctrl+shift+" .. i, "move_pane_to_tab", { index = i })
 end
 
+-- tmux's even-horizontal / even-vertical layouts (prefix alt-1 / alt-2). Rex has no
+-- preset layouts, and pane.balance keeps the current nesting, so every tiled block is
+-- first chained beside its predecessor into a single row or column. The chain nests to
+-- the right (a | (b | (c | d))), so the border after block k of n gets 1/(n-k+1) of
+-- what is left, which makes every block the same size.
+local function even_layout(direction)
+  return function(ctx)
+    local view, err = rex.session.view{ session_id = ctx.session_id }
+    if not view then error(err) end
+    local ids
+    for _, win in ipairs(view.windows) do
+      for _, layer in ipairs(win.layers) do
+        if layer.kind == "tiled" then
+          local found, list = false, {}
+          for _, b in ipairs(layer.blocks) do
+            list[#list + 1] = b.block_id
+            if b.block_id == ctx.block_id then found = true end
+          end
+          if found then ids = list end
+        end
+      end
+    end
+    if not ids then return end
+    for i = 2, #ids do
+      local _, merr = rex.session.move_block{
+        session_id = ctx.session_id,
+        block_id = ids[i],
+        anchor_block_id = ids[i - 1],
+        direction = direction,
+      }
+      if merr then error(merr) end
+    end
+    for k = 1, #ids - 1 do
+      local _, rerr = rex.session.resize_pane{
+        session_id = ctx.session_id,
+        direction = direction,
+        before_block_id = ids[k],
+        after_block_id = ids[k + 1],
+        ratio = 1 / (#ids - k + 1),
+      }
+      if rerr then error(rerr) end
+    end
+  end
+end
+rex.action{ name = "even_horizontal", title = "Even Layout, Side by Side", run = even_layout("horizontal") }
+rex.action{ name = "even_vertical", title = "Even Layout, Stacked", run = even_layout("vertical") }
+rex.bind("ctrl+j>alt+1", "even_horizontal")
+rex.bind("ctrl+j>alt+2", "even_vertical")
+
 -- copy mode: ctrl+j space (as in tmux) or Rex's shift+cmd+c
 rex.bind("ctrl+j>space", "pane.copy_mode.enter")
 rex.bind("ctrl+j>ctrl+space", "pane.copy_mode.enter")
