@@ -14,6 +14,7 @@ brew 'btop' # Resource monitor. C++ version and continuation of bashtop and bpyt
 brew 'cargo-llvm-cov' # Cargo subcommand to easily use LLVM source-based code coverage
 brew 'cargo-update' # Cargo subcommand for checking and applying updates to installed executables
 brew 'choose-rust' # Human-friendly and fast alternative to cut and (sometimes) awk
+brew 'circumflex' # Hacker News in your terminal (binary: clx)
 brew 'clang-format' # Formatting tools for C, C++, Obj-C, Java, JavaScript, TypeScript
 brew 'cmake' # Cross-platform make
 brew 'colima' # Container runtimes on MacOS (and Linux) with minimal setup
