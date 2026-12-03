@@ -68,8 +68,22 @@ end
 rex.bind("ctrl+j>space", "pane.copy_mode.enter")
 rex.bind("ctrl+j>ctrl+space", "pane.copy_mode.enter")
 
--- emacs/readline keys in copy mode, on top of Rex's vi keys
-local cm = "copy_mode/"
+-- Copy mode follows tmux's emacs mode table (tmux.conf sets no mode-keys), with no vi
+-- keys. The built-in key mode is named "copy"; bindings written under any other name
+-- (an earlier "copy_mode/" was one) land in a mode nothing ever activates. Rex's config
+-- bindings stack over the client's shipped vi defaults, so those are blocked key by key:
+-- a blocked key does nothing in the mode.
+local cm = "copy/"
+rex.unbind{ mode = "copy" }
+for _, key in ipairs{
+  "h", "j", "k", "l", "w", "b", "e", "shift+w", "shift+b", "shift+e", "shift+6", "shift+4",
+  "shift+h", "shift+m", "shift+l", "ctrl+u", "ctrl+d", "ctrl+y", "g", "shift+g",
+  "shift+[", "shift+]", "v", "shift+v", "o", "y", "shift+d", "/", "shift+/",
+  "f", "shift+f", "t", "shift+t", ";", ",",
+  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+} do
+  rex.unbind(cm .. key)
+end
 local function move(key, to) rex.bind(cm .. key, "pane.copy_mode.move", { to = to }) end
 move("ctrl+f", "right")
 move("ctrl+b", "left")
@@ -91,6 +105,24 @@ rex.bind(cm .. "ctrl+k", "pane.copy_mode.copy_to_line_end")
 rex.bind(cm .. "ctrl+s", "pane.copy_mode.search", { direction = "forward" })
 rex.bind(cm .. "ctrl+r", "pane.copy_mode.search", { direction = "backward" })
 rex.bind(cm .. "ctrl+g", "pane.copy_mode.exit")
+rex.bind(cm .. "ctrl+w", "pane.copy_mode.yank")
+rex.bind(cm .. "n", "pane.copy_mode.search_again", { direction = "same" })
+rex.bind(cm .. "shift+n", "pane.copy_mode.search_again", { direction = "opposite" })
+
+-- Keys with no emacs spelling that tmux keeps in its emacs table.
+move("left", "left")
+move("right", "right")
+move("up", "up")
+move("down", "down")
+move("home", "line_start")
+move("end", "line_end")
+move("pageup", "page_up")
+move("pagedown", "page_down")
+rex.bind(cm .. "esc", "pane.copy_mode.exit")
+rex.bind(cm .. "q", "pane.copy_mode.exit")
+-- enter confirms the search prompt, and the same keypress then reached this keymap, where
+-- the yank binding ended copy mode right after every search. Yank with ctrl+w or alt+w.
+rex.unbind(cm .. "enter")
 
 -- Personal bindings (ccm's popup, search and next) live in rex_specific.lua, which
 -- the private dotfiles link in next to this file. It is optional.
