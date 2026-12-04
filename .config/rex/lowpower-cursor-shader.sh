@@ -15,15 +15,26 @@
 #   -[CAMetalLayer nextDrawable] (via the display link), at ~8% CPU and ~30% GPU while idle.
 #
 # WHAT THIS DOES
-#   Watches Low Power Mode and turns the shader off while it is on, then back on when it
-#   ends. It only turns the shader back on if it was the one that turned it off, so a
-#   shader you disabled yourself stays disabled. It acts on a level (the current mode), not
-#   on change events, so it also fixes things up after Rex restarts, sleep and wake, or a
-#   moment when Rex was not running to receive the setting.
+#   Turns the shader off while Low Power Mode is on and back on when it ends. It only turns
+#   the shader back on if it was the one that turned it off, so a shader you disabled
+#   yourself stays disabled.
+#
+#   Nothing polls. `run` reconciles when one of two things happens:
+#   - macOS posts the Low Power Mode notification (`notifyutil -w`), or
+#   - the Rex app attaches to the server (a `client_joined` event of kind "app" from
+#     `rex events --all`), which covers the app starting or restarting while the mode is
+#     already on. CLI clients are ignored, because this script's own `rex do` calls join
+#     as CLI clients and would otherwise retrigger it.
+#   A reconcile compares the current mode with the current setting, so it is safe to run at
+#   any time and any number of times.
+#
+#   Its life follows Rex's. The LaunchAgent runs it only while the server's socket file
+#   exists (launchd `KeepAlive` > `PathState`), and `run` exits when the event stream ends,
+#   which is when the server goes away. Nothing runs while Rex does not.
 #
 #   - Low Power Mode is read with `notifyutil -g com.apple.system.lowpowermode` (1 = on).
 #   - The shader is switched with `rex do client.setting.terminal.cursor.shaders value=...`,
-#     with --autostart=false so a watcher never starts a Rex server by itself.
+#     with --autostart=false so the watcher never starts a Rex server by itself.
 #   - The current shader setting is read from the app's preference
 #     `Workspace.cursorShadersEnabled` (domain com.superlogical.rex), which is an
 #     implementation detail of the app and may change; if it cannot be read the watcher
@@ -32,24 +43,26 @@
 #     $XDG_STATE_HOME/rex-lowpower-cursor-shader/shaders-disabled-by-watcher
 #
 # USAGE
-#   lowpower-cursor-shader.sh install     write and load the LaunchAgent (runs `run` at login)
+#   lowpower-cursor-shader.sh install     write and load the LaunchAgent
 #   lowpower-cursor-shader.sh uninstall   unload and remove it, restoring the shader if needed
 #   lowpower-cursor-shader.sh run         the watch loop (what the LaunchAgent runs)
 #   lowpower-cursor-shader.sh once [--lpm 0|1]   one reconcile, optionally pretending Low
 #                                                Power Mode is 0 or 1 (for testing)
-#   lowpower-cursor-shader.sh status      print the mode, the setting and the marker
+#   lowpower-cursor-shader.sh status      print the mode, the setting, the marker and the agent
 #
 # ENVIRONMENT
-#   REX_BIN                  path to the rex CLI (default: `rex` on PATH, else the app's
-#                            RexServer/Versions/Current copy, which is what launchd sees)
-#   REX_LPM_INTERVAL         seconds between checks in `run` (default 5)
+#   REX_BIN       path to the rex CLI (default: `rex` on PATH, else the app's
+#                 RexServer/Versions/Current copy, which is what launchd sees)
+#   REX_SOCKET    the server's socket file (default: ~/Library/Application Support/rex/server.sock)
 
 set -u
 
 LABEL=dev.radu.rex-lowpower-cursor-shader
-INTERVAL=${REX_LPM_INTERVAL:-5}
+LPM_KEY=com.apple.system.lowpowermode
+SOCKET=${REX_SOCKET:-$HOME/Library/Application Support/rex/server.sock}
 STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/rex-lowpower-cursor-shader
 MARKER=$STATE_DIR/shaders-disabled-by-watcher
+LOCK=$STATE_DIR/lock
 PLIST=$HOME/Library/LaunchAgents/$LABEL.plist
 LOG=$HOME/Library/Logs/$LABEL.log
 PREF_DOMAIN=com.superlogical.rex
@@ -77,7 +90,7 @@ find_rex() {
 
 # Prints 1 or 0, or nothing when the mode cannot be read.
 lpm_state() {
-  notifyutil -g com.apple.system.lowpowermode 2>/dev/null | awk 'NF { v = $NF } END { if (v == "0" || v == "1") print v }'
+  notifyutil -g "$LPM_KEY" 2>/dev/null | awk 'NF { v = $NF } END { if (v == "0" || v == "1") print v }'
 }
 
 # Prints 1 or 0, or nothing when the setting cannot be read.
@@ -126,12 +139,53 @@ reconcile() {
   esac
 }
 
-run() {
-  log "watching low power mode every ${INTERVAL}s"
-  while :; do
-    reconcile "$(lpm_state)"
-    sleep "$INTERVAL"
+# The two event sources can fire together, so reconciles take turns. A lock older than a
+# minute is left over from a killed run and is removed.
+reconcile_now() {
+  mkdir -p "$STATE_DIR"
+  n=0
+  until mkdir "$LOCK" 2>/dev/null; do
+    find "$LOCK" -maxdepth 0 -mmin +1 -exec rmdir {} \; 2>/dev/null
+    n=$((n + 1))
+    [ "$n" -gt 100 ] && return 1
+    sleep 0.2
   done
+  reconcile "$(lpm_state)"
+  rmdir "$LOCK"
+}
+
+run() {
+  rex=$(find_rex)
+  if [ -z "$rex" ]; then
+    log "no rex CLI found"
+    exit 1
+  fi
+  mkdir -p "$STATE_DIR"
+
+  # Low Power Mode changes. The listener is a child, stopped with the script.
+  (
+    notifyutil -w "$LPM_KEY" | while IFS= read -r _; do
+      reconcile_now
+    done
+  ) &
+  listener=$!
+  trap 'pkill -P "$listener" 2>/dev/null; kill "$listener" 2>/dev/null' EXIT
+  trap 'exit 0' INT TERM
+
+  log "watching low power mode and Rex app attaches"
+  reconcile_now
+
+  # The app attaching. This stream ends when the server goes away, which ends the script.
+  "$rex" --autostart=false events --all --json 2>/dev/null | while IFS= read -r line; do
+    case $line in
+      *'"type":"client_joined"'*'"kind":"app"'*)
+        # Give the app a moment to finish starting before it is sent a setting.
+        sleep 2
+        reconcile_now
+        ;;
+    esac
+  done
+  log "rex server is gone: exiting"
 }
 
 install() {
@@ -144,8 +198,12 @@ install() {
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array><string>/bin/sh</string><string>$SELF</string><string>run</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>PathState</key>
+    <dict><key>$SOCKET</key><true/></dict>
+  </dict>
+  <key>ThrottleInterval</key><integer>30</integer>
   <key>ProcessType</key><string>Background</string>
   <key>StandardErrorPath</key><string>$LOG</string>
   <key>StandardOutPath</key><string>$LOG</string>
@@ -177,8 +235,15 @@ status() {
   else
     echo "marker         : absent"
   fi
-  if launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
-    echo "launch agent   : loaded"
+  if [ -S "$SOCKET" ]; then
+    echo "rex server     : socket present"
+  else
+    echo "rex server     : no socket"
+  fi
+  if pid=$(launchctl print "gui/$(id -u)/$LABEL" 2>/dev/null | awk '/^[[:space:]]*pid = /{print $3}') && [ -n "$pid" ]; then
+    echo "launch agent   : loaded, running (pid $pid)"
+  elif launchctl print "gui/$(id -u)/$LABEL" >/dev/null 2>&1; then
+    echo "launch agent   : loaded, not running"
   else
     echo "launch agent   : not loaded"
   fi
