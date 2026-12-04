@@ -13,8 +13,9 @@ rex.bind("ctrl+j>ctrl+p", "client.tab.previous")
 -- previous pane in any tab, and repeating it keeps going back.
 rex.bind("ctrl+j>l", "client.navigate.back")
 rex.bind("ctrl+j>ctrl+l", "client.navigate.back")
--- tmux asks "kill-window? (y/n)" first. Rex has no undo for a closed tab in this build
--- (session.undo_close is documented but not offered), so this closes at once.
+-- tmux asks "kill-window? (y/n)" first; this closes at once instead. Rex 1.0 can reopen
+-- the closed tab with session.undo_close (shift+cmd+t), but only when the server running
+-- the session is a 1.0 one: a server left over from before the update does not offer it.
 rex.bind("ctrl+j>k", "client.tab.close")
 
 -- panes
