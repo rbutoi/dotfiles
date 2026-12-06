@@ -21,7 +21,11 @@
     "mac-studio": {
       "name": "BaseRT / Superfluid (Mac Studio)",
       "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "http://radus-mac-studio.local:8453/v1", "timeout": false },
+      "settings": {
+        "baseURL": "http://radus-mac-studio.local:8453/v1",
+        "apiKey": "{env:STUDIO_LLM_API_KEY}",
+        "timeout": false
+      },
       "compatibility": { "reasoningField": "reasoning_content" },
       "models": {
         "qwen4-35b-a3b": {
