@@ -107,9 +107,9 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 `functions/<name>.fish` for one autoloaded function per file (with `--description`),
 `conf.d/` for early setup. Committed scripts with a bash/sh shebang stay POSIX/bash.
 
-**Local inference infrastructure lives in `~/dev/mac-infra`.**
-That repo owns the Nix + `uv` + MLX / BaseRT (`superfluid`) server stack, per-host
-`launchd` services, and `llmctl`. `.config/opencode/opencode.jsonc` and
+**Local inference infrastructure lives in `~/dev/infra`.**
+That repo owns the Nix / Home Manager + `uv` + MLX / BaseRT (`superfluid`) server stack,
+per-host services, and `llmctl`. `.config/opencode/opencode.jsonc` and
 `.config/aichat/config.yaml` target those endpoints (`127.0.0.1:8080` locally,
 `radus-mac-studio.local:8453` on the Studio), while `service.json` (opencode's
 background-service password) lives in `private-dots`, not here.
