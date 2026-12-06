@@ -1,9 +1,6 @@
 # much of this comes from
 # https://blog.gitbutler.com/how-git-core-devs-configure-git/
 
-[include]
-  path = ~/.config/git/config.local   # personal, untracked
-
 ## core behavior
 
 [core]
@@ -65,6 +62,28 @@
   root = rev-parse --show-toplevel
   # opt-in difftastic: as diff.external it breaks everything that parses unified diffs
   difft = -c diff.external='difft --display inline' diff
+  # one-line log with the commit's diffstat folded inline into a fixed-width column.
+  # date is git's human format ("3 minutes ago" / "Thu 22:36" / "Jul 29 04:16" /
+  # "May 26 2016"), -local so a foreign committer tz never widens it past 16, and
+  # %<(16) pads it so every following column stays aligned as before. author sits
+  # before the subject in its own 16-wide column, trunc'd (with "..") past that —
+  # 16 fits ~85% of the names across my repos without stealing much subject width.
+  # author colour: djb2 of the name into a 30-entry 256-colour palette (mid-tone, and
+  # steering clear of the cyan/yellow/green/red the other columns use), memoised, so a
+  # name keeps its colour run to run. hash alone collided too often (20 slots, ~12
+  # authors on screen => ~3 expected clashes), so a taken slot is linear-probed; past
+  # 30 distinct authors the palette is full and colours do repeat. perl does this, not
+  # git, since git can't hash — and it already has the line buffered for the diffstat.
+  # LGS_C is passed through so the perl only emits escapes when git is colouring too.
+  lgs = "!f() { if [ -t 1 ] || [ -n \"$GIT_PAGER_IN_USE\" ]; then LGS_C=always; else LGS_C=never; fi; LC_ALL=C git log --color=$LGS_C --date=human-local --pretty=format:'%C(cyan)%<(16)%cd%C(reset) %C(yellow)%h%C(reset) %C(green)%x1f %C(red)%x1e%C(reset) %x1c%<(16,trunc)%an%x1c%C(auto)%d %s' --shortstat \"$@\" | LGS_C=$LGS_C perl -ne 'BEGIN { $| = 1; $US = chr(31); $GS = chr(30); $FS = chr(28); $ESC = chr(27); $W = 6; $PAD = q{ } x $W; $CLR = ($ENV{LGS_C} || q{}) eq q{always}; @PAL = (33, 66, 71, 75, 99, 105, 108, 111, 114, 128, 132, 134, 137, 141, 143, 147, 150, 156, 162, 168, 170, 173, 176, 180, 186, 203, 205, 209, 211, 215); } sub fmt { return sprintf(qq{%${W}s}, shift) } sub au { my $s = shift; return $s unless $CLR; (my $k = $s) =~ s/ +$//; unless (exists $SEEN{$k}) { my $h = 5381; for my $c (unpack q{C*}, $k) { $h = ($h * 33 + $c) % 4294967291; } my $i = $h % @PAL; my $n = 0; while ($USED{$i} && $n++ < @PAL) { $i = ($i + 1) % @PAL; } $USED{$i} = 1; $SEEN{$k} = $PAL[$i]; } return $ESC . q{[38;5;} . $SEEN{$k} . q{m} . $s . $ESC . q{[0m}; } sub flush { my ($p, $m) = @_; return unless defined $BUF; $BUF =~ s/$US/$p/; $BUF =~ s/$GS/$m/; $BUF =~ s/$FS([^$FS]*)$FS/au($1)/e; print $BUF; undef $BUF; } if (/^ +[0-9]+ files? changed/) { my ($i) = /([0-9]+) insertion/; my ($d) = /([0-9]+) deletion/; flush(fmt(q{+} . ($i || 0)), fmt(q{-} . ($d || 0))); next; } next if /^ *$/; flush($PAD, $PAD); $BUF = $_; END { flush($PAD, $PAD) }'; }; f"
+[pager]
+  lgs = true
+[credential "https://github.com"]
+  helper =
+  helper = !/opt/homebrew/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+  helper =
+  helper = !/opt/homebrew/bin/gh auth git-credential
 [url "git@github.com:"]
   insteadOf = @gh:
 [url "https://github.com/"]
@@ -93,3 +112,7 @@
   smudge = git-lfs smudge -- %f
 [protocol "file"]               # TODO: needed?
   allow = always
+
+# Included last so personal and work layers can override anything above.
+[include]
+  path = ~/.config/git/config.local

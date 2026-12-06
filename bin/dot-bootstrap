@@ -14,6 +14,9 @@ for dir in \
   "$HOME/.config/emacs" \
   "$HOME/.config/fish/conf.d" \
   "$HOME/.config/fish/functions" \
+  "$HOME/.config/git" \
+  "$HOME/.config/jj" \
+  "$HOME/.config/jj/conf.d" \
   "$HOME/.config/mise/conf.d" \
   "$HOME/.config/opencode" \
   "$HOME/.config/zed" \
