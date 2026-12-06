@@ -22,6 +22,7 @@ for dir in \
   "$HOME/.config/zed" \
   "$HOME/.claude/hooks" \
   "$HOME/.claude/skills" \
+  "$HOME/.pi/agent/extensions" \
   "$HOME/.local/bin"; do
   if [ -L "$dir" ]; then rm "$dir"; fi
   mkdir -p "$dir"

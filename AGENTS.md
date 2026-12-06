@@ -107,18 +107,25 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 `functions/<name>.fish` for one autoloaded function per file (with `--description`),
 `conf.d/` for early setup. Committed scripts with a bash/sh shebang stay POSIX/bash.
 
-**Local inference infrastructure lives in `~/dev/mac-infra`.**
-That repo owns the Nix + `uv` + MLX / BaseRT (`superfluid`) server stack, per-host
-`launchd` services, and `llmctl`. `.config/opencode/opencode.jsonc` and
+**Local inference infrastructure lives in `~/dev/infra`.**
+That repo owns the Nix / Home Manager + `uv` + MLX / BaseRT (`superfluid`) server stack,
+per-host services, and `llmctl`. `.config/opencode/opencode.jsonc` and
 `.config/aichat/config.yaml` target those endpoints (`127.0.0.1:8080` locally,
-`radus-mac-studio.local:8453` on the Studio), while `service.json` (opencode's
-background-service password) lives in `private-dots`, not here.
+`192.168.1.39:8453`, the Studio's Ethernet address, on the Studio: the `.local` name lists link-local
+IPv6 addresses first and costs Node-based clients about 500ms), while `service.json` (opencode's
+background-service password) lives in `private-dots`, not here. pi gets the same endpoints from
+`.pi/agent/extensions/infra-inference.ts`, which lists each server's models at startup, so there is
+no model list to keep in step.
+
+The Studio API key is read from `~/.config/infra/studio-key` by file, never from
+`$STUDIO_LLM_API_KEY`: opencode's desktop app and background service are not started from fish, so
+the variable is empty there and every request fails with "Invalid or missing API key".
 
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
 `.config/dotfiler/conf.d`, `.config/fish/conf.d`, `.config/fish/functions`, `.config/git`,
 `.config/jj`, `.config/jj/conf.d`, `.config/mise/conf.d`, `.config/emacs`, `.config/zed`,
-`.config/opencode`, `.claude/hooks`, `.claude/skills`, and `.local/bin` are either written into
-by tools (fisher, Emacs, Zed, opencode) or merged across
+`.config/opencode`, `.claude/hooks`, `.claude/skills`, `.pi/agent/extensions`, and `.local/bin` are either written into
+by tools (fisher, Emacs, Zed, opencode, pi) or merged across
 multiple dotfiler environments (`dotfiles`, `profiles/*`, `private-dots`, `private-dots/work`), so
 `dot` links tracked files *individually* and generated or local files sit beside them untracked.
 Don't "fix" this into a directory symlink — that's what the `mkdir -p` loop in `bin/dot-bootstrap`
