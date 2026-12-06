@@ -30,3 +30,8 @@ tools
 # index, so without this it links ~/.claude/worktrees and hands every other
 # repo's sessions this repo's worktree dir. (__pycache__ is a dotfiler default.)
 worktrees
+
+# Machine/role profile overlays live here as independent dotfiler environments
+# enabled per host via ~/.config/dotfiler/conf.d/machine.toml; the base repo
+# must never link ~/profiles.
+/profiles

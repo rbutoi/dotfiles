@@ -1,14 +1,60 @@
 #!/bin/sh
-# Links both environments into $HOME on a fresh machine, as README.md describes.
+# Links dotfiler environments into $HOME on a fresh machine, as README.md describes.
+# Usage: dot-bootstrap [machine]   (e.g. work-laptop, mac-studio)
 set -eu
 
-# Directories that tools write into, or that both environments add to, must be
-# real directories so dot links the files inside them; README.md says why.
-for dir in "$HOME/.config/emacs" "$HOME/.config/fish/conf.d" \
-  "$HOME/.config/fish/functions" "$HOME/.config/zed" "$HOME/.claude/skills"; do
+DOTFILES="$HOME/dev/dotfiles"
+PRIVATE="$HOME/dev/private-dots"
+DOT="$HOME/dev/dotfiler/bin/dot"
+
+# Directories that tools write into, or that multiple environments add to, must
+# be real directories so dot links the files inside them; README.md says why.
+for dir in \
+  "$HOME/.config/dotfiler/conf.d" \
+  "$HOME/.config/emacs" \
+  "$HOME/.config/fish/conf.d" \
+  "$HOME/.config/fish/functions" \
+  "$HOME/.config/mise/conf.d" \
+  "$HOME/.config/opencode" \
+  "$HOME/.config/zed" \
+  "$HOME/.claude/hooks" \
+  "$HOME/.claude/skills" \
+  "$HOME/.local/bin"; do
   if [ -L "$dir" ]; then rm "$dir"; fi
   mkdir -p "$dir"
 done
 
-exec python3 "$HOME/dev/dotfiler/bin/dot" update --skip-pull \
-  --env "$HOME/dev/dotfiles" --env "$HOME/dev/private-dots"
+CONFIG_TOML="$HOME/.config/dotfiler/config.toml"
+MACHINE_TOML="$HOME/.config/dotfiler/conf.d/machine.toml"
+
+if [ $# -gt 1 ]; then
+  echo "Usage: $0 [machine]" >&2
+  exit 2
+fi
+
+if [ $# -eq 1 ]; then
+  machine="$1"
+  manifest="$PRIVATE/machines/$machine.toml"
+  if [ ! -f "$manifest" ]; then
+    echo "error: machine manifest not found: $manifest" >&2
+    exit 1
+  fi
+  ln -sfn "$manifest" "$MACHINE_TOML"
+  if [ ! -e "$CONFIG_TOML" ] && [ ! -L "$CONFIG_TOML" ]; then
+    ln -s "$DOTFILES/.config/dotfiler/config.toml" "$CONFIG_TOML"
+  fi
+  exec python3 "$DOT" update --skip-pull
+fi
+
+if [ -e "$MACHINE_TOML" ] || [ -L "$MACHINE_TOML" ]; then
+  if [ ! -e "$CONFIG_TOML" ] && [ ! -L "$CONFIG_TOML" ]; then
+    ln -s "$DOTFILES/.config/dotfiler/config.toml" "$CONFIG_TOML"
+  fi
+  exec python3 "$DOT" update --skip-pull
+fi
+
+set -- --skip-pull --env "$DOTFILES"
+if [ -d "$PRIVATE" ]; then
+  set -- "$@" --env "$PRIVATE"
+fi
+exec python3 "$DOT" update "$@"

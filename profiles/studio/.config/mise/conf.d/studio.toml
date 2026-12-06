@@ -1,0 +1,2 @@
+# Mac Studio-specific mise packages and tools.
+# Layered on top of ~/.config/mise/config.toml via the studio profile.
