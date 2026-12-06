@@ -115,9 +115,10 @@ That repo owns the Nix + `uv` + MLX / BaseRT (`superfluid`) server stack, per-ho
 background-service password) lives in `private-dots`, not here.
 
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
-`.config/dotfiler/conf.d`, `.config/fish/conf.d`, `.config/fish/functions`, `.config/mise/conf.d`,
-`.config/emacs`, `.config/zed`, `.config/opencode`, `.claude/hooks`, `.claude/skills`, and
-`.local/bin` are either written into by tools (fisher, Emacs, Zed, opencode) or merged across
+`.config/dotfiler/conf.d`, `.config/fish/conf.d`, `.config/fish/functions`, `.config/git`,
+`.config/jj`, `.config/jj/conf.d`, `.config/mise/conf.d`, `.config/emacs`, `.config/zed`,
+`.config/opencode`, `.claude/hooks`, `.claude/skills`, and `.local/bin` are either written into
+by tools (fisher, Emacs, Zed, opencode) or merged across
 multiple dotfiler environments (`dotfiles`, `profiles/*`, `private-dots`, `private-dots/work`), so
 `dot` links tracked files *individually* and generated or local files sit beside them untracked.
 Don't "fix" this into a directory symlink — that's what the `mkdir -p` loop in `bin/dot-bootstrap`

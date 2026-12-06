@@ -2,7 +2,8 @@
 
 [user]
 name = "Radu Butoi"
-email = "Radu.Butoi@thomsonreuters.com"
+# Personal default; work machines override this per-repo in conf.d/90-work.toml.
+email = "rbutoi@gmail.com"
 
 [ui]
 default-command = "log"
