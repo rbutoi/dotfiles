@@ -121,6 +121,8 @@ rex.bind("ctrl+j>alt+2", "even_vertical")
 -- copy mode: ctrl+j space (as in tmux) or Rex's shift+cmd+c
 rex.bind("ctrl+j>space", "pane.copy_mode.enter")
 rex.bind("ctrl+j>ctrl+space", "pane.copy_mode.enter")
+rex.bind("ctrl+j>]", "pane.paste")
+rex.bind("ctrl+j>ctrl+]", "pane.paste")
 
 -- Copy mode follows tmux's emacs mode table (tmux.conf sets no mode-keys), with no vi
 -- keys. The built-in key mode is named "copy"; bindings written under any other name
