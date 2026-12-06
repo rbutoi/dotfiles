@@ -79,6 +79,17 @@ bind \e\cr history-pager # keep original history search
 set -gx EDITOR emacsclient -t
 set -gx LESS -RMiF
 
+# Node connects to a .local (Bonjour) name by trying the addresses in the order the resolver
+# returns them, and macOS lists link-local IPv6 (fe80::) before IPv4. Node 20+ gives each
+# address a 250 ms attempt, so a host that listens on IPv4 only costs about 500 ms per
+# connection (507 ms against 3 ms measured with `--dns-result-order`). IPv4 first keeps the
+# .local name usable. It reorders only Node's own lookups; curl and other tools are unaffected.
+# Programs that don't start from fish (the opencode desktop app and its background service)
+# don't see this, which is another reason the Studio URLs use its Ethernet IP.
+if not string match -q -- '*--dns-result-order*' "$NODE_OPTIONS"
+    set -gx NODE_OPTIONS (string trim -- "--dns-result-order=ipv4first $NODE_OPTIONS")
+end
+
 ###########
 # aliases #
 ###########
