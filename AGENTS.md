@@ -112,7 +112,7 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 **opencode's model list and the Llama app's context sizes are one setting in two files.**
 opencode v2 does not discover llama.cpp models, so `.config/opencode/opencode.jsonc` lists
 each one with a `limit.context`, and that number must equal the `ctx-size` the Llama app
-runs it at, which is pinned in `.config/llama/models.user.ini`. Change them together:
+runs it at, which is pinned in `profiles/laptop/.config/llama/models.user.ini`. Change them together:
 a limit above the server's window fails mid-session instead of compacting, and a window
 above what memory holds freezes the machine (a ~30 GB Q8 model did on the 48 GB laptop).
 The Mac Studio runs its own Llama app with its own `models.user.ini`, which is not tracked
@@ -124,11 +124,20 @@ has no dotfiles repo, so its changes are recorded in commit messages here prefix
 lives in `private-dots`, not here.
 
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
-`.config/fish/conf.d`, `.config/fish/functions`, `.config/emacs`, `.config/zed`, and
-`.config/opencode` are written into by fisher, Emacs, Zed, and opencode (its plugin
-`node_modules` and `package.json`), so `dot` links tracked files *individually* and
-generated files sit beside them untracked. Don't "fix" this into a directory symlink —
-that's what the `mkdir -p` loop in README.md exists to prevent.
+`.config/dotfiler/conf.d`, `.config/fish/conf.d`, `.config/fish/functions`, `.config/mise/conf.d`,
+`.config/emacs`, `.config/zed`, `.config/opencode`, `.claude/hooks`, `.claude/skills`, and
+`.local/bin` are either written into by tools (fisher, Emacs, Zed, opencode) or merged across
+multiple dotfiler environments (`dotfiles`, `profiles/*`, `private-dots`, `private-dots/work`), so
+`dot` links tracked files *individually* and generated or local files sit beside them untracked.
+Don't "fix" this into a directory symlink — that's what the `mkdir -p` loop in `bin/dot-bootstrap`
+exists to prevent.
+
+**Machine/role overlays live under `profiles/`** (ignored at the base repo root via `/profiles` in
+`.dotignore`) and are enabled per host in `~/dev/private-dots/machines/<machine>.toml`:
+`profiles/workstation` holds desktop/heavy CLI tools in `.config/mise/conf.d/workstation.toml`,
+`profiles/laptop` holds the 48 GB laptop's Llama limits, and `profiles/studio` holds Mac Studio
+settings (such as `.config/fish/conf.d/lmstudio.fish`) without overwriting the Studio's local
+`~/.config/llama/models.user.ini` or `~/.config/opencode/service.json`.
 
 **`.dotignore` says what must never be linked into `$HOME`.** Per-repo, merged over
 dotfiler's built-in defaults; each line is an anchored case-insensitive regex matched

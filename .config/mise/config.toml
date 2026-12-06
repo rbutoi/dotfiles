@@ -2,6 +2,9 @@
 key_repeat = 2
 initial_key_repeat = 20
 
+[bootstrap.user]
+login_shell = "/opt/homebrew/bin/fish"
+
 # System packages, machine-wide and unshimmed — distinct from [tools], which is
 # per-project and version-managed. This supersedes .config/brewfile/Brewfile as
 # the live declaration; that file is a stale June-2025 `brew bundle dump` kept
@@ -10,8 +13,10 @@ initial_key_repeat = 20
 # writes brew-compatible INSTALL_RECEIPT.json, so `brew list/upgrade/uninstall`
 # keep working on everything here and Homebrew stays optional, not required.
 #
-# Work-specific entries live in private-dots conf.d/materia.toml; [bootstrap.packages]
-# merges additively across the config hierarchy, so both repos contribute.
+# Core entries live here for every machine; heavier desktop/dev apps live in
+# profiles/workstation/.config/mise/conf.d/workstation.toml, and work-specific
+# entries live in private-dots/work/.config/mise/conf.d/materia.toml.
+# [bootstrap.packages] merges additively across the config hierarchy.
 #
 # Values are "latest" throughout: brew has no version pinning (an "@" in a name
 # like postgresql@17 is part of the formula name, not a pin), so `upgrade` and
@@ -22,43 +27,21 @@ initial_key_repeat = 20
 # The login shell, so it lives at a fixed path (already in /etc/shells) rather
 # than inside a mise install dir that upgrades and prunes rewrite.
 "brew:fish" = "latest"
+# fzf is a Homebrew formula, not mise: only brew installs fzf-preview.sh
+# next to the binary, and fish's `fzf_preview_file_cmd` runs it by name.
+"brew:fzf" = "latest"
 "brew:coreutils" = "latest"
 "brew:watch" = "latest"
 "brew:zoxide" = "latest"
 
 # git & forge
 "brew:gh" = "latest"
-"brew:git-lfs" = "latest"
 
 # self-management — lets `brew bundle`-less machines bootstrap from mise alone
 "brew:mise" = "latest"
-# needed by the mas: manager below; without it those entries are written but skipped
-"brew:mas" = "latest"
 
 # text, docs, misc CLI
-"brew:aria2" = "latest"
-"brew:gnupg" = "latest"
-"brew:ispell" = "latest"         # emacs spellchecking
-"brew:markdown" = "latest"
 "brew:procs" = "latest"
-"brew:qman" = "latest"
-
-# macOS-specific
-"brew:terminal-notifier" = "latest"
-"brew:xcodes" = "latest"
-
-# Mac App Store, by ADAM ID (no pinning; needs the mas CLI, hence brew:mas above)
-"mas:411643860" = "latest"       # DaisyDisk
-"mas:1527619437" = "latest"      # Maccy
-"mas:1489816366" = "latest"      # Mic Drop
-"mas:1449619230" = "latest"      # Tim
-"mas:1344679160" = "latest"      # Scrobbles for Last.fm
-"mas:497799835" = "latest"       # Xcode
-"mas:409183694" = "latest"       # Keynote
-"mas:409203825" = "latest"       # Numbers
-"mas:409201541" = "latest"       # Pages
-"mas:682658836" = "latest"       # GarageBand
-"mas:408981434" = "latest"       # iMovie
 
 # CASKS STAY WITH HOMEBREW (.config/brewfile/Brewfile) — deliberately, for two
 # unrelated reasons, neither of which applies to the formulae above:
@@ -80,70 +63,24 @@ initial_key_repeat = 20
 # them directly — there's no adoption problem on a clean machine.
 
 [tools]
-aube = "latest"
 bat = "latest"
-"cargo:cloudflare-speed-cli" = "latest"
-cmake = "latest"
-colima = "latest"
 delta = "latest"
 difftastic = "latest"
 dua = "latest"
 duf = "latest"
+dust = "latest"
 eza = "latest"
 fd = "latest"
-# fzf is a Homebrew formula (Brewfile), not mise: only brew installs fzf-preview.sh
-# next to the binary, and fish's `fzf_preview_file_cmd` runs it by name.
-go = "latest"
-hyperfine = "latest"
-kubectl = "latest"
-node = "latest"
-"npm:fish-lsp" = "latest"
-"pipx:grip" = "latest"
-python = "latest"
+jaq = "latest"
+jj = "latest"
+jjui = "latest"
 ripgrep = "latest"
-# rust-analyzer is a rustup component, not part of the default profile. Without it,
-# ~/.cargo/bin/rust-analyzer (a rustup proxy) falls back to PATH, finds mise's
-# rust-analyzer shim, which execs the rustup proxy again: "infinite recursion detected".
-rust = { version = "stable", components = "rust-analyzer,rust-src" }
+shellcheck = "latest"
+"aqua:tealdeer-rs/tealdeer" = "latest"
 tmux = "latest"
 ty = "latest"
 uv = "latest"
-dust = "latest"
-gemini-cli = { version = "latest", allow_builds = ["@github/keytar", "node-pty"] }
-jaq = "latest"
-jj = "latest"
-jnv = "latest"
-prek = "latest"
-yt-dlp = { version = "latest", rename_exe = "yt-dlp" }
-shellcheck = "latest"
-"aqua:YS-L/csvlens" = "latest"
-dasel = "latest"
-duckdb = "latest"
-"aqua:tealdeer-rs/tealdeer" = "latest"
-jjui = "latest"
-pnpm = "latest"
-gitui = "latest"
-"aqua:boyter/scc" = "latest"
-crane = "latest"
-docker-cli = "latest"
-docker-compose = "latest"
-stern = "latest"
-qsv = "latest"
-# typescript is 7.x (native Go port): it has `tsc --lsp` but no tsserver, which
-# typescript-language-server (eglot's TS server) needs. That server uses the `typescript` it finds
-# in the project's node_modules, so project work is fine; for a project that pins an older
-# version at the mise level, see the mise.local.toml in that repo.
-"npm:typescript" = "latest"
-"npm:typescript-language-server" = "latest"
-bazelisk = "latest"
-tokei = "latest"
-bats = "latest"
-1password-cli = "latest"
-act = "latest"
-lima = "latest"
-"npm:@opencode/cli" = { version = "latest", allow_builds = true }
 yq = "latest"
-ffmpeg = "latest"
 
 [hooks]
 # mise-man-sync: tools often ship man pages outside any manN/ dir, where man can't find them.

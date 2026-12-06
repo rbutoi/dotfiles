@@ -1,0 +1,79 @@
+# Workstation packages and tools — layered on top of ~/.config/mise/config.toml
+# for primary dev machines (excluded on lighter hosts such as the Mac Studio).
+
+[bootstrap.packages]
+# git & forge
+"brew:git-lfs" = "latest"
+
+# needed by the mas: manager below; without it those entries are written but skipped
+"brew:mas" = "latest"
+
+# text, docs, misc CLI
+"brew:aria2" = "latest"
+"brew:gnupg" = "latest"
+"brew:ispell" = "latest"         # emacs spellchecking
+"brew:markdown" = "latest"
+"brew:qman" = "latest"
+
+# macOS-specific
+"brew:terminal-notifier" = "latest"
+"brew:xcodes" = "latest"
+
+# Mac App Store, by ADAM ID (no pinning; needs the mas CLI, hence brew:mas above)
+"mas:411643860" = "latest"       # DaisyDisk
+"mas:1527619437" = "latest"      # Maccy
+"mas:1489816366" = "latest"      # Mic Drop
+"mas:1449619230" = "latest"      # Tim
+"mas:1344679160" = "latest"      # Scrobbles for Last.fm
+"mas:497799835" = "latest"       # Xcode
+"mas:409183694" = "latest"       # Keynote
+"mas:409203825" = "latest"       # Numbers
+"mas:409201541" = "latest"       # Pages
+"mas:682658836" = "latest"       # GarageBand
+"mas:408981434" = "latest"       # iMovie
+
+[tools]
+aube = "latest"
+"cargo:cloudflare-speed-cli" = "latest"
+cmake = "latest"
+colima = "latest"
+go = "latest"
+hyperfine = "latest"
+kubectl = "latest"
+node = "latest"
+"npm:fish-lsp" = "latest"
+"pipx:grip" = "latest"
+python = "latest"
+# rust-analyzer is a rustup component, not part of the default profile. Without it,
+# ~/.cargo/bin/rust-analyzer (a rustup proxy) falls back to PATH, finds mise's
+# rust-analyzer shim, which execs the rustup proxy again: "infinite recursion detected".
+rust = { version = "stable", components = "rust-analyzer,rust-src" }
+gemini-cli = { version = "latest", allow_builds = ["@github/keytar", "node-pty"] }
+jnv = "latest"
+prek = "latest"
+yt-dlp = { version = "latest", rename_exe = "yt-dlp" }
+"aqua:YS-L/csvlens" = "latest"
+dasel = "latest"
+duckdb = "latest"
+pnpm = "latest"
+gitui = "latest"
+"aqua:boyter/scc" = "latest"
+crane = "latest"
+docker-cli = "latest"
+docker-compose = "latest"
+stern = "latest"
+qsv = "latest"
+# typescript is 7.x (native Go port): it has `tsc --lsp` but no tsserver, which
+# typescript-language-server (eglot's TS server) needs. That server uses the `typescript` it finds
+# in the project's node_modules, so project work is fine; for a project that pins an older
+# version at the mise level, see the mise.local.toml in that repo.
+"npm:typescript" = "latest"
+"npm:typescript-language-server" = "latest"
+bazelisk = "latest"
+tokei = "latest"
+bats = "latest"
+1password-cli = "latest"
+act = "latest"
+lima = "latest"
+"npm:@opencode/cli" = { version = "latest", allow_builds = true }
+ffmpeg = "latest"
