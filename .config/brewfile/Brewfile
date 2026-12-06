@@ -140,7 +140,6 @@ cask 'google-drive' # Client for the Google Drive storage service
 cask 'iina' # Free and open-source media player
 cask 'istat-menus' # System monitoring app
 cask 'kitty' # GPU-based terminal emulator
-cask 'llamabarn' # Menu bar app for running local LLMs
 cask 'mediainfo' # Display technical and tag data for video and audio files
 cask 'mullvad-vpn' # VPN client
 cask 'netnewswire' # Free and open-source RSS reader

@@ -1,219 +1,34 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  // 12 GB, so it leaves room on a 48 GB Mac for the editor and browser; the ~30 GB Q8
-  // models starve the OS. Switch per session with /models or `-m llama-cpp/<key>`.
-  "model": "llama-cpp/gpt-oss-20b",
+  // Local MLX on the MacBook Pro (`llmctl start` on :8080) leaves room for dev workloads;
+  // heavier queries route to Superfluid / BaseRT on the Mac Studio (:8453).
+  // Managed declaratively in ~/dev/mac-infra.
+  "model": "local-mlx/gemma-4-26b-a4b",
   "providers": {
-    // LM Studio on the Mac Studio. opencode can discover these itself (the built-in `lmstudio`
-    // provider reads /api/v1/models), but a fresh opencode process often answers before
-    // discovery finishes and fails with `provider.no-route`, and discovery reports each
-    // model's maximum context (usually 262144) rather than what LM Studio loaded it with.
-    // So they are listed: `limit.context` is the context to load them at, set with
-    // `lms load -c 65536`; LM Studio's own default would load at a different size.
-    // Skipped: gemma-3-4b (no tool use), qwen3.8-27b@8bit (same weights as qwen/qwen3.8-27b),
-    // d3-mini-mlx and d3-flash-mlx (decision models, not chat models: they do not load as one).
-    "lmstudio": {
-      "settings": { "baseURL": "http://radus-mac-studio.local:1234/v1" },
-      "models": {
-        "google/gemma-4-26b-a4b-qat": {
-          "name": "Gemma 4 26B A4B QAT (4bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "google/gemma-4-31b": {
-          "name": "Gemma 4 31B (4bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "google/gemma-4-31b-qat": {
-          "name": "Gemma 4 31B QAT (Q4_0, gguf)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "google/gemma-4-e2b": {
-          "name": "Gemma 4 E2B (8bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "google/gemma-4-e4b": {
-          "name": "Gemma 4 E4B (4bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "lfm2-24b-a2b-mlx": {
-          "name": "LFM2 24B A2B (8bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "lfm2.5-1.2b-instruct-mlx": {
-          "name": "LFM2.5 1.2B Instruct (8bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "meta/muse-glimmer": {
-          "name": "Muse Glimmer (Q4_K_M, gguf)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "mistralai/devstral-small-2-2512": {
-          "name": "Devstral Small 2 2512 (Q8_0, gguf)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "nvidia-nemotron-3-nano-30b-a3b-mlx": {
-          "name": "NVIDIA Nemotron 3 Nano 30B A3B (8bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "nvidia/nemotron-3-nano-omni": {
-          "name": "Nemotron 3 Nano Omni (Q8_0, gguf)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "openai/gpt-oss-20b": {
-          "name": "GPT-OSS 20B (MXFP4, mlx)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "prism-ml/bonsai-27b": {
-          "name": "Bonsai 27B (2bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "qwen/qwen3.8-27b": {
-          "name": "Qwen3.8 27B (8bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "qwen3-coder-next-mlx": {
-          "name": "Qwen3 Coder Next (4bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "qwen3.8-27b@mxfp8": {
-          "name": "Qwen3.8 27B (MXFP8, mlx)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
-        "zai-org/glm-4.7-flash": {
-          "name": "Glm 4.7 Flash (8bit, mlx)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        }
-      }
-    },
-
-    // Local llama.cpp router (the Llama app, `--models-max 1`), for when on the go. Only models
-    // that leave room for the apps on a 48 GB MacBook are listed: weights + KV cache + buffers
-    // must stay under ~27 GB, because ~20 GB is already taken by apps and anything past that
-    // swaps until the display freezes. A ~30 GB Q8 model did exactly that; those live on the
-    // Mac Studio provider below. opencode v2 only auto-discovers Ollama, LM Studio and vLLM,
-    // so every model is listed by hand.
-    // `modelID` is the router's exact `org/repo:quant` id; the router loads and swaps
-    // models by that string. `limit.context` must match `ctx-size` in
-    // ~/.config/llama/models.user.ini, because opencode's 200k fallback would let it
-    // overrun the server's window and fail mid-session instead of compacting.
-    "llama-cpp": {
-      "name": "llama.cpp (local)",
+    "local-mlx": {
+      "name": "MLX (local)",
       "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "http://127.0.0.1:9931/v1", "timeout": false },
-      "compatibility": { "reasoningField": "reasoning_content" },
+      "settings": { "baseURL": "http://127.0.0.1:8080/v1", "timeout": false },
       "models": {
-        "gpt-oss-20b": {
-          "modelID": "ggml-org/gpt-oss-20b-GGUF:MXFP4",
-          "name": "gpt-oss 20B (MXFP4)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 32768, "output": 16384 }
-        },
-        "qwen3.6-35b-a3b": {
-          "modelID": "unsloth/Qwen3.6-35B-A3B-GGUF:Q4_K_M",
-          "name": "Qwen3.6 35B-A3B (Q4_K_M)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 32768, "output": 16384 }
-        }
-      }
-    },
-
-    // The same Llama app router on the Mac Studio (64 GB), for when at home: reached by
-    // its mDNS name, so it only resolves on the home LAN. Two providers rather than
-    // one with a switchable URL, so both stay selectable at once (`-m mac-studio-llama/<key>`
-    // vs `-m llama-cpp/<key>`) and a model key means the same thing on both machines.
-    // Context sizes are pinned in the Studio's ~/.config/llama/models.user.ini, sized per
-    // model so weights + KV cache stay under ~46 GB of its 64 GB (the app's own default
-    // was 4096 for several models, which opencode cannot run in). `limit.context` here
-    // must match that file. The Kev models are omitted: they are "decision" models,
-    // not chat models.
-    "mac-studio-llama": {
-      "name": "llama.cpp (Mac Studio)",
-      "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "http://radus-mac-studio.local:9931/v1", "timeout": false },
-      "compatibility": { "reasoningField": "reasoning_content" },
-      "models": {
-        "gpt-oss-20b": {
-          "modelID": "ggml-org/gpt-oss-20b-GGUF:MXFP4",
-          "name": "gpt-oss 20B (MXFP4)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 131072, "output": 16384 }
-        },
-        "qwen3.8-27b": {
-          "modelID": "ggml-org/Qwen3.8-27B-GGUF:Q8_0",
-          "name": "Qwen3.8 27B (Q8, MTP)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 131072, "output": 16384 }
-        },
-        "qwen3.6-35b-a3b": {
-          "modelID": "unsloth/Qwen3.6-35B-A3B-GGUF:Q4_K_M",
-          "name": "Qwen3.6 35B-A3B (Q4_K_M)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 131072, "output": 16384 }
-        },
-        "qwen3.6-27b": {
-          "modelID": "unsloth/Qwen3.6-27B-GGUF:Q8_0",
-          "name": "Qwen3.6 27B (Q8)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 131072, "output": 16384 }
-        },
-        "glm-4.7-flash": {
-          "modelID": "ggml-org/GLM-4.7-Flash-GGUF:Q8_0",
-          "name": "GLM 4.7 Flash (Q8)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 131072, "output": 16384 }
-        },
-        "gemma-4-31b": {
-          "modelID": "ggml-org/gemma-4-31B-it-GGUF:Q8_0",
-          "name": "Gemma 4 31B (Q8, DFlash)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        },
         "gemma-4-26b-a4b": {
-          "modelID": "ggml-org/gemma-4-26B-A4B-it-GGUF:Q8_0",
-          "name": "Gemma 4 26B-A4B (Q8, DFlash)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 131072, "output": 16384 }
-        },
-        "lfm2.5-24b-a2b": {
-          "modelID": "ggml-org/LFM2.5-24B-A2B-GGUF:Q8_0",
-          "name": "LFM2.5 24B-A2B (Q8)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 131072, "output": 16384 }
-        },
-        "nemotron-3.5-30b-a3b": {
-          "modelID": "ggml-org/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF:Q8_0",
-          "name": "Nemotron 3.5 Lightning 30B-A3B (Q8, MTP)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 131072, "output": 16384 }
-        },
-        "devstral-small-2": {
-          "modelID": "ggml-org/Devstral-Small-2-24B-Instruct-2512-GGUF:Q8_0",
-          "name": "Devstral Small 2 24B (Q8)",
+          "modelID": "mlx-community/gemma-4-26b-a4b-it-4bit",
+          "name": "Gemma 4 26B-A4B (4-bit MLX, non-thinking)",
           "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
           "limit": { "context": 65536, "output": 16384 }
-        },
-        "laguna-xs-2.1": {
-          "modelID": "ggml-org/Laguna-XS-2.1-GGUF:Q8_0",
-          "name": "Laguna XS 2.1 (Q8)",
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 49152, "output": 16384 }
+        }
+      }
+    },
+    "mac-studio": {
+      "name": "BaseRT / Superfluid (Mac Studio)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": { "baseURL": "http://radus-mac-studio.local:8453/v1", "timeout": false },
+      "compatibility": { "reasoningField": "reasoning_content" },
+      "models": {
+        "qwen4-35b-a3b": {
+          "modelID": "basecompute/Qwen4-35B-A3B",
+          "name": "Qwen4 35B-A3B (Q4mix BaseRT)",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 131072, "output": 16384 }
         }
       }
     }

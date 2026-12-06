@@ -38,8 +38,6 @@ dot_adopt.py -n ~/.config/foo  # dry run; --env private-dots for the private rep
 
 update_cached_confs.fish       # regenerate cached `brew shellenv` / `mise activate --shims` in fish conf.d
 
-llm_sync_models.py             # regenerate simonw `llm`'s model list from llama.cpp's /v1/models (rerun when the served models change)
-
 elpaca_update.py               # update all Elpaca packages in a headless Emacs, then offer to restart the live one
 elpaca_update.py --restart now|never   # restart without asking / don't touch the running Emacs
 
@@ -69,7 +67,7 @@ Everything else is checked by hand with the tools mise already installs:
 
 ## Live vs. dormant
 
-- **Active:** `.config/{fish,git,mise,emacs,zed,tmux,skhd,ghostty,gitu,opencode,llama}`,
+- **Active:** `.config/{fish,git,mise,emacs,zed,tmux,skhd,ghostty,gitu,opencode}`,
   `.local/bin/`, `Library/LaunchAgents/`, `.zshrc`, `.bashrc`.
 - **Dormant:** the Linux desktop stack — `sway`, `i3blocks`, `polybar`, `waybar`, `rofi`,
   `wofi`, `xmonad`, `dunst`/`mako`, `pacman*`, `.config/systemd/`, `.mail/`, and most of
@@ -109,19 +107,12 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 `functions/<name>.fish` for one autoloaded function per file (with `--description`),
 `conf.d/` for early setup. Committed scripts with a bash/sh shebang stay POSIX/bash.
 
-**opencode's model list and the Llama app's context sizes are one setting in two files.**
-opencode v2 does not discover llama.cpp models, so `.config/opencode/opencode.jsonc` lists
-each one with a `limit.context`, and that number must equal the `ctx-size` the Llama app
-runs it at, which is pinned in `profiles/laptop/.config/llama/models.user.ini`. Change them together:
-a limit above the server's window fails mid-session instead of compacting, and a window
-above what memory holds freezes the machine (a ~30 GB Q8 model did on the 48 GB laptop).
-The Mac Studio runs its own Llama app with its own `models.user.ini`, which is not tracked
-here; the `mac-studio-llama` provider's limits mirror it, and LM Studio's models (listed in
-the `lmstudio` provider at the context to load them at) live on its external SSD. The Studio
-has no dotfiles repo, so its changes are recorded in commit messages here prefixed `studio:`
-(`git log --grep '^studio:'`) and in a small repo of its own, `~/studio-models` on the Studio
-(config copies with their history, scripts, and an inventory of every model and where it lives). `service.json`, opencode's background-service password,
-lives in `private-dots`, not here.
+**Local inference infrastructure lives in `~/dev/mac-infra`.**
+That repo owns the Nix + `uv` + MLX / BaseRT (`superfluid`) server stack, per-host
+`launchd` services, and `llmctl`. `.config/opencode/opencode.jsonc` and
+`.config/aichat/config.yaml` target those endpoints (`127.0.0.1:8080` locally,
+`radus-mac-studio.local:8453` on the Studio), while `service.json` (opencode's
+background-service password) lives in `private-dots`, not here.
 
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
 `.config/dotfiler/conf.d`, `.config/fish/conf.d`, `.config/fish/functions`, `.config/mise/conf.d`,
@@ -135,9 +126,9 @@ exists to prevent.
 **Machine/role overlays live under `profiles/`** (ignored at the base repo root via `/profiles` in
 `.dotignore`) and are enabled per host in `~/dev/private-dots/machines/<machine>.toml`:
 `profiles/workstation` holds desktop/heavy CLI tools in `.config/mise/conf.d/workstation.toml`,
-`profiles/laptop` holds the 48 GB laptop's Llama limits, and `profiles/studio` holds Mac Studio
-settings (such as `.config/fish/conf.d/lmstudio.fish`) without overwriting the Studio's local
-`~/.config/llama/models.user.ini` or `~/.config/opencode/service.json`.
+`profiles/laptop` holds laptop-specific fish inference routing (`conf.d/inference.fish`), and
+`profiles/studio` holds Mac Studio inference settings (`conf.d/inference.fish`) without
+overwriting `~/.config/opencode/service.json`.
 
 **`.dotignore` says what must never be linked into `$HOME`.** Per-repo, merged over
 dotfiler's built-in defaults; each line is an anchored case-insensitive regex matched
