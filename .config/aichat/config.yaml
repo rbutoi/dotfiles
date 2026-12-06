@@ -9,7 +9,7 @@ clients:
   - name: mlx-community/gemma-4-26b-a4b-it-4bit
 - type: openai-compatible
   name: mac-studio
-  api_base: http://radus-mac-studio.local:8453/v1
+  api_base: http://192.168.1.39:8453/v1
   # Set AICHAT_API_KEY or copy ~/.config/infra/studio-key here locally (never commit secrets)
   models:
   - name: basecompute/Qwen4-35B-A3B

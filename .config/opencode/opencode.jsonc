@@ -22,7 +22,8 @@
       "name": "BaseRT / Superfluid (Mac Studio)",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        "baseURL": "http://radus-mac-studio.local:8453/v1",
+        // The Studio's Ethernet address; see profiles/laptop/.config/fish/conf.d/inference.fish.
+        "baseURL": "http://192.168.1.39:8453/v1",
         // Read from the file, not $STUDIO_LLM_API_KEY: the desktop app and the background service
         // are not started from fish, so the variable is empty there and every request gets a 401.
         "apiKey": "{file:~/.config/infra/studio-key}",

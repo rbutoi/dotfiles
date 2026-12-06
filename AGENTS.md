@@ -111,7 +111,8 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 That repo owns the Nix / Home Manager + `uv` + MLX / BaseRT (`superfluid`) server stack,
 per-host services, and `llmctl`. `.config/opencode/opencode.jsonc` and
 `.config/aichat/config.yaml` target those endpoints (`127.0.0.1:8080` locally,
-`radus-mac-studio.local:8453` on the Studio), while `service.json` (opencode's
+`192.168.1.39:8453`, the Studio's Ethernet address, on the Studio: the `.local` name lists link-local
+IPv6 addresses first and costs Node-based clients about 500ms), while `service.json` (opencode's
 background-service password) lives in `private-dots`, not here. pi gets the same endpoints from
 `.pi/agent/extensions/infra-inference.ts`, which lists each server's models at startup, so there is
 no model list to keep in step.
