@@ -1,45 +1,5 @@
 {
-  "$schema": "https://opencode.ai/config.json",
-  // Local MLX on the MacBook Pro (`llmctl start` on :8080) leaves room for dev workloads;
-  // heavier queries route to Superfluid / BaseRT on the Mac Studio (:8453).
-  // Managed declaratively in ~/dev/infra.
-  "model": "local-mlx/gemma-4-26b-a4b",
-  "providers": {
-    "local-mlx": {
-      "name": "MLX (local)",
-      "package": "@opencode/ai/providers/openai-compatible",
-      "settings": { "baseURL": "http://127.0.0.1:8080/v1", "timeout": false },
-      "models": {
-        "gemma-4-26b-a4b": {
-          "modelID": "mlx-community/gemma-4-26b-a4b-it-4bit",
-          "name": "Gemma 4 26B-A4B (4-bit MLX, non-thinking)",
-          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        }
-      }
-    },
-    "mac-studio": {
-      "name": "BaseRT / Superfluid (Mac Studio)",
-      "package": "@opencode/ai/providers/openai-compatible",
-      "settings": {
-        // The desktop app doesn't inherit config.fish's NODE_OPTIONS, so this .local name costs
-        // about 500 ms per connection; use 192.168.1.39 if that matters.
-        "baseURL": "http://radus-mac-studio.local:8453/v1",
-        // A file, not $STUDIO_LLM_API_KEY: see AGENTS.md.
-        "apiKey": "{file:~/.config/infra/studio-key}",
-        "timeout": false
-      },
-      "compatibility": { "reasoningField": "reasoning_content" },
-      "models": {
-        "qwen4-35b-a3b": {
-          "modelID": "basecompute/Qwen4-35B-A3B",
-          "name": "Qwen4 35B-A3B (Q4mix BaseRT)",
-          // Text only: the BaseRT bundle has no vision tower. `context` must match `maxContext`
-          // in ~/dev/infra/hosts/radus-mac-studio.toml.
-          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
-          "limit": { "context": 65536, "output": 16384 }
-        }
-      }
-    }
-  }
+  "$schema": "https://opencode.ai/config.json"
+  // Providers and the default model come from ~/.config/opencode/opencode.json, which
+  // `llmctl clients` generates from ~/dev/infra/hosts/*.toml; opencode merges it with this file.
 }

@@ -109,21 +109,19 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 
 **Local inference infrastructure lives in `~/dev/infra`.**
 That repo owns the Nix / Home Manager + `uv` + MLX / BaseRT (`superfluid`) server stack,
-per-host services, and `llmctl`. `.config/opencode/opencode.jsonc` and
-`.config/aichat/config.yaml` target those endpoints (`127.0.0.1:8080` locally,
-`radus-mac-studio.local:8453` on the Studio), while `service.json` (opencode's
-background-service password) lives in `private-dots`, not here. pi gets the same endpoints from
-`.pi/agent/extensions/infra-inference.ts`, which lists each server's models at startup, so there is
-no model list to keep in step.
+per-host services, and `llmctl`. A host's URL, model and context window are written once, in its
+`hosts/*.toml`; `llmctl clients` generates the files opencode and pi read (see that repo's README).
+`.config/aichat/config.yaml` can't read generated files, so its endpoints are copied by hand.
+`service.json` (opencode's background-service password) lives in `private-dots`, not here.
 
 Node programs started from fish get `NODE_OPTIONS=--dns-result-order=ipv4first` (`config.fish` says
 why), which keeps the `.local` name fast. The opencode desktop app and its background service don't,
 so if they are slow, use the Studio's Ethernet address (`192.168.1.39`, reserved in the router) in
 their URL.
 
-The Studio API key is read from `~/.config/infra/studio-key` by file, never from
-`$STUDIO_LLM_API_KEY`: opencode's desktop app and background service are not started from fish, so
-the variable is empty there and every request fails with "Invalid or missing API key".
+The Studio API key lives in `~/.config/infra/studio-key`, and clients read it by file: opencode's
+desktop app and background service are not started from fish, so an environment variable would be
+empty there and every request would fail with "Invalid or missing API key".
 
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
 `.config/dotfiler/conf.d`, `.config/fish/conf.d`, `.config/fish/functions`, `.config/git`,

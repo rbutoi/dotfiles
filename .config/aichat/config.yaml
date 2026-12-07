@@ -10,6 +10,8 @@ clients:
 - type: openai-compatible
   name: mac-studio
   api_base: http://radus-mac-studio.local:8453/v1
-  # Set AICHAT_API_KEY or copy ~/.config/infra/studio-key here locally (never commit secrets)
+  # aichat reads only this file, so the URLs and models here are copied by hand from
+  # ~/dev/infra/hosts/*.toml. Give it the key through its per-client API-key variable or a local
+  # copy of ~/.config/infra/studio-key (never commit secrets).
   models:
-  - name: basecompute/Qwen4-35B-A3B
+  - name: Qwen4-35B-A3B-oQ4e-mtp
