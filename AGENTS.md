@@ -111,11 +111,16 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 That repo owns the Nix / Home Manager + `uv` + MLX / BaseRT (`superfluid`) server stack,
 per-host services, and `llmctl`. `.config/opencode/opencode.jsonc` and
 `.config/aichat/config.yaml` target those endpoints (`127.0.0.1:8080` locally,
-`192.168.1.39:8453`, the Studio's Ethernet address, on the Studio: the `.local` name lists link-local
-IPv6 addresses first and costs Node-based clients about 500ms), while `service.json` (opencode's
+`radus-mac-studio.local:8453` on the Studio), while `service.json` (opencode's
 background-service password) lives in `private-dots`, not here. pi gets the same endpoints from
 `.pi/agent/extensions/infra-inference.ts`, which lists each server's models at startup, so there is
 no model list to keep in step.
+
+The `.local` name lists link-local IPv6 addresses first, which costs a Node client about 500ms per
+connection. `config.fish` sets `NODE_OPTIONS=--dns-result-order=ipv4first` to avoid that, so Node
+programs started from fish are fast. Ones that fish doesn't start (opencode's desktop app and
+background service) don't get it; if they turn out slow, point their URL at the Studio's Ethernet
+address (`192.168.1.39`, kept reserved in the router) instead.
 
 The Studio API key is read from `~/.config/infra/studio-key` by file, never from
 `$STUDIO_LLM_API_KEY`: opencode's desktop app and background service are not started from fish, so

@@ -74,7 +74,7 @@ export default async function (pi: ExtensionAPI) {
       name: "BaseRT / Superfluid (Mac Studio)",
       // LAN first, then Tailscale, as `llmctl query --studio` does.
       urls: [
-        env.STUDIO_LLM_URL ?? "http://192.168.1.39:8453/v1",
+        env.STUDIO_LLM_URL ?? "http://radus-mac-studio.local:8453/v1",
         env.STUDIO_LLM_TS_URL ?? "http://radus-mac-studio.myth-torino.ts.net:8453/v1",
       ],
       apiKey: studioKey(),
