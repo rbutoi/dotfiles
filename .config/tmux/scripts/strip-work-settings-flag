@@ -4,16 +4,14 @@
 # @resurrect-hook-post-save-all, right after each save.
 #
 # The auto mode rules used to reach claude through that flag, from the fish alias in private-dots'
-# work.fish. They moved into the live ~/.claude/settings.json, which every launcher reads. The file
-# survives only as an empty `{}` placeholder (private-dots ca7e78f), for the sessions and fish
-# shells started before the move that still pass the flag. tmux-restore saves each pane with its
-# original flags and a restore puts them back, so without this step the flag would survive every
-# restore, and the placeholder could never go.
+# work.fish. They moved into the live ~/.claude/settings.json, which every launcher reads, and the
+# file was deleted. Sessions started before the move still carry the flag. tmux-restore saves each
+# pane with its original flags and a restore puts them back, so without this step the flag would
+# survive every restore and point at a file that no longer exists.
 #
-# Remove this script, its tmux.conf hook and the placeholder together, once both print nothing:
-#   ps -Ao pid,args | grep '[w]ork-settings.json'
-#   ps -A -o pid=,lstart=,comm= | grep 'fish$'   # any started before 2026-12-07 15:06 -0500
-# ca7e78f's message lists what was still running when the placeholder came back.
+# Remove this script and its tmux.conf hook once no running claude has the flag:
+#   ps -Ao args | grep -c '[w]ork-settings.json'    # 0 means it can go
+# That happens after the next tmux restore, or once the sessions started before the move exit.
 set -eu
 
 dir=${XDG_DATA_HOME:-$HOME/.local/share}/tmux/resurrect
