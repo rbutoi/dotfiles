@@ -43,21 +43,29 @@ function studioKey(): string {
   }
 }
 
+// `urls` are in order of preference. Each attempt starts 300 ms after the one before it, so a
+// reachable first URL wins without waiting out a hung one, and an away Studio falls through to
+// Tailscale after 300 ms and not after the first URL's timeout.
+// The opencode plugin (~/.config/opencode/plugins/infra-inference.ts) runs the same race; keep the two alike.
 async function listModels(urls: string[], apiKey: string) {
-  for (const url of urls) {
-    try {
-      const response = await fetch(`${url}/models`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (!response.ok) continue;
-      const payload = (await response.json()) as { data: ServedModel[] };
-      return { url, models: payload.data };
-    } catch {
-      // Unreachable on this URL; try the next one.
-    }
+  const losers = new AbortController();
+  const attempt = async (url: string, delayMs: number) => {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    const response = await fetch(`${url}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.any([losers.signal, AbortSignal.timeout(6000)]),
+    });
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    const payload = (await response.json()) as { data: ServedModel[] };
+    return { url, models: payload.data };
+  };
+  try {
+    return await Promise.any(urls.map((url, i) => attempt(url, i * 300)));
+  } catch {
+    return undefined; // no URL answered
+  } finally {
+    losers.abort();
   }
-  return undefined;
 }
 
 export default async function (pi: ExtensionAPI) {
