@@ -130,6 +130,7 @@ cask 'darktable' # Photography workflow application and raw developer
 cask 'discord' # Voice and text chat software
 cask 'electron-cash' # Thin client for Bitcoin Cash
 cask 'element' # Matrix collaboration client
+cask 'etrecheckpro' # Mac diagnostics; Pro analytics chart shows which processes used CPU in the past few days
 cask 'firefox' # Web browser
 cask 'font-iosevka' #
 cask 'font-maple-mono' #
