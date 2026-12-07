@@ -86,12 +86,6 @@ Everything else is checked by hand with the tools mise already installs:
   it stays a `.py` file so the command keeps its name, and one with tab completion carries the
   `PYTHON_ARGCOMPLETE_OK` marker so fish completion still finds it. Check a project with
   `uv run ty check .` from its directory, and run its `tests/`, if it has them, with `uv run pytest`.
-- `benchmarks/` holds one-off measurement studies (script, results JSON, write-up), not
-  everyday tooling, so nothing there goes on `$PATH`; scripts are run by path. It is in
-  `.dotignore` so `dot` never links it into `$HOME`.
-  `opencode-agent-bench.md` is generated from the results JSON by `opencode_agent_bench_report.py`
-  (which can also build a one-file HTML page); edit the prose at the top of that script, not the
-  markdown, or the next run overwrites it.
 
 ## Conventions that matter
 

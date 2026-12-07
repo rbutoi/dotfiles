@@ -18,10 +18,6 @@ CLAUDE\.md
 # macOS system file
 \.DS_Store
 
-# Benchmark results and write-ups live in the repo for reference only; paths here mirror
-# $HOME, so without this `dot` would link ~/benchmarks.
-benchmarks
-
 # uv projects for the larger `.local/bin` commands. Each is run through a launcher there that finds
 # it by resolving its own symlink back into this repo, so nothing in `tools` belongs in $HOME.
 tools
