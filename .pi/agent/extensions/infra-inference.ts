@@ -6,13 +6,13 @@
 // (`meta.n_ctx`) is used rather than a number copied by hand.
 //
 // Endpoints come from the same variables as the fish profile (conf.d/inference.fish) and fall back
-// to the same defaults. The Studio key is read from ~/.config/infra/studio-key, never from the
-// environment: a pi launched outside fish would not have the variable.
+// to the same defaults. The Studio key comes from ~/.config/infra/studio-key, never the
+// environment (see AGENTS.md).
 //
 // A host that does not answer within six seconds is skipped, so an away Studio delays startup by
-// at most that long (a stopped laptop service refuses at once). The limit is that long because a
-// `.local` name can take over two seconds to resolve inside pi, which dropped the Studio at 2s.
-// Run /reload once a skipped host is back.
+// at most that long (a stopped laptop service refuses at once). A cold `.local` lookup can take
+// over two seconds inside pi, so a shorter limit would drop a host that is up. Run /reload once a
+// skipped host is back.
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";

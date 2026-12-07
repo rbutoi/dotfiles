@@ -22,11 +22,10 @@
       "name": "BaseRT / Superfluid (Mac Studio)",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
-        // The .local name; see profiles/laptop/.config/fish/conf.d/inference.fish for why Node
-        // resolves it slowly without NODE_OPTIONS (the desktop app doesn't inherit that).
+        // The desktop app doesn't inherit config.fish's NODE_OPTIONS, so this .local name costs
+        // about 500 ms per connection; use 192.168.1.39 if that matters.
         "baseURL": "http://radus-mac-studio.local:8453/v1",
-        // Read from the file, not $STUDIO_LLM_API_KEY: the desktop app and the background service
-        // are not started from fish, so the variable is empty there and every request gets a 401.
+        // A file, not $STUDIO_LLM_API_KEY: see AGENTS.md.
         "apiKey": "{file:~/.config/infra/studio-key}",
         "timeout": false
       },
@@ -35,8 +34,8 @@
         "qwen4-35b-a3b": {
           "modelID": "basecompute/Qwen4-35B-A3B",
           "name": "Qwen4 35B-A3B (Q4mix BaseRT)",
-          // Text only: the BaseRT bundle has no vision tower. `context` must match the Studio's
-          // `maxContext` in ~/dev/infra/hosts/radus-mac-studio.toml; superfluid's auto window is ~10k.
+          // Text only: the BaseRT bundle has no vision tower. `context` must match `maxContext`
+          // in ~/dev/infra/hosts/radus-mac-studio.toml.
           "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
           "limit": { "context": 65536, "output": 16384 }
         }
