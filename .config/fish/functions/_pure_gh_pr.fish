@@ -1,4 +1,4 @@
-function _pure_gh_pr --description 'Open GitHub PR for the current branch, from a cache: prints number, URL, then title'
+function _pure_gh_pr --argument-names branch --description 'Open GitHub PR for the current branch, from a cache: prints number, URL, then title'
     # The prompt can't wait on the network (`gh` takes ~0.5s), so this only ever
     # reads a cache file. A stale or missing entry starts a detached `gh` that
     # rewrites it, and the PR shows up on the next prompt. Entries are keyed by
@@ -8,8 +8,11 @@ function _pure_gh_pr --description 'Open GitHub PR for the current branch, from 
     # so the next prompt (and every other shell) sees a fresh entry and doesn't
     # start a second `gh`. If `gh` fails (offline, not logged in, not a GitHub
     # remote) the file keeps its previous content and is retried after the TTL.
+    #
+    # The prompt passes the branch it already read from `git status`; pr-open
+    # passes nothing.
     type -q gh; or return 1
-    set -l branch (command git symbolic-ref --short HEAD 2>/dev/null); or return 1
+    test -n "$branch"; or set branch (command git symbolic-ref --short HEAD 2>/dev/null); or return 1
     set -l top (command git rev-parse --show-toplevel 2>/dev/null); or return 1
 
     set -l dir (set -q XDG_CACHE_HOME; and echo $XDG_CACHE_HOME; or echo $HOME/.cache)/fish/gh-pr

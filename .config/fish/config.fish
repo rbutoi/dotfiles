@@ -21,6 +21,13 @@ contains -- '' $MANPATH; or set -gax MANPATH '' # empty entry = splice in the de
 
 set -gx RIPGREP_CONFIG_PATH ~/.config/ripgreprc
 
+# pure options. Global, not universal: pure stores its defaults as universal
+# variables, which a plain `set` would overwrite in fish_variables instead of keeping
+# the choice here. Above the interactive check because fish-async-prompt renders the
+# git segment in a non-interactive fish, which forwards none of these.
+set -g pure_show_system_time true
+set -g pure_show_numbered_git_indicator true
+
 status is-interactive || exit
 
 # # set fish_transient_prompt 1
@@ -42,7 +49,7 @@ status is-interactive || exit
 # ~/.local/bin and Homebrew.
 set -e __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH
 set -gx PATH (string match -v -- "$mise_data/*" $PATH)
-mise activate fish | source
+__mise_activate_cached # `mise activate fish | source`, without launching mise each time
 fish_add_path --global --append --move --path $mise_data/shims
 
 ############
@@ -50,8 +57,6 @@ fish_add_path --global --append --move --path $mise_data/shims
 ############
 
 set -g fish_greeting ''
-
-set pure_show_system_time true
 
 # pure renders synchronously; fish-async-prompt runs its git segment in a
 # background fish and repaints when it finishes, so the prompt appears at once
