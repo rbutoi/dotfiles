@@ -42,7 +42,7 @@ status is-interactive || exit
 # ~/.local/bin and Homebrew.
 set -e __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH
 set -gx PATH (string match -v -- "$mise_data/*" $PATH)
-mise activate fish | source
+__mise_activate_cached # `mise activate fish | source`, without launching mise each time
 fish_add_path --global --append --move --path $mise_data/shims
 
 ############
