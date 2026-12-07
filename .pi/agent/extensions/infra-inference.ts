@@ -5,16 +5,16 @@
 // ~/dev/infra shows up in pi with nothing to edit, and the Studio's real context window
 // (`meta.n_ctx`) is used rather than a number copied by hand.
 //
-// Endpoints come from the same variables as the fish profile (conf.d/inference.fish) and fall back
-// to the same defaults. The Studio key is read from ~/.config/infra/studio-key, never from the
-// environment: a pi launched outside fish would not have the variable.
+// Endpoints and key files come from ~/.config/infra/endpoints.json, which `llmctl clients` writes
+// from ~/dev/infra/hosts/*.toml. The Studio key is read from the file it names, never from the
+// environment (see AGENTS.md).
 //
 // A host that does not answer within six seconds is skipped, so an away Studio delays startup by
-// at most that long (a stopped laptop service refuses at once). The limit is that long because a
-// `.local` name can take over two seconds to resolve inside pi, which dropped the Studio at 2s.
-// Run /reload once a skipped host is back.
+// at most that long (a stopped laptop service refuses at once). A cold `.local` lookup can take
+// over two seconds inside pi, so a shorter limit would drop a host that is up. Run /reload once a
+// skipped host is back.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -26,70 +26,68 @@ interface ServedModel {
 }
 
 interface Endpoint {
-  provider: string;
   name: string;
   urls: string[];
-  apiKey: string;
+  keyFile: string | null;
+  context: number; // the window to assume when a server doesn't report one
+  maxOutput: number;
 }
 
-const FALLBACK_CONTEXT = 65536;
-const MAX_OUTPUT = 16384;
+const ENDPOINTS = join(homedir(), ".config/infra/endpoints.json");
 
-function studioKey(): string {
+function readEndpoints(): Record<string, Endpoint> {
+  if (!existsSync(ENDPOINTS)) {
+    console.warn(`infra-inference: ${ENDPOINTS} is missing; run \`llmctl clients\` in ~/dev/infra`);
+    return {};
+  }
+  return JSON.parse(readFileSync(ENDPOINTS, "utf8"));
+}
+
+function apiKey(keyFile: string | null): string {
+  if (!keyFile) return "local";
   try {
-    return readFileSync(join(homedir(), ".config/infra/studio-key"), "utf8").trim();
+    return readFileSync(keyFile, "utf8").trim();
   } catch {
     return "none";
   }
 }
 
+// `urls` are in order of preference. Each attempt starts 300 ms after the one before it, so a
+// reachable first URL wins without waiting out a hung one, and an away Studio falls through to
+// Tailscale after 300 ms and not after the first URL's timeout.
+// The opencode plugin (~/.config/opencode/plugins/infra-inference.ts) runs the same race; keep the two alike.
 async function listModels(urls: string[], apiKey: string) {
-  for (const url of urls) {
-    try {
-      const response = await fetch(`${url}/models`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-        signal: AbortSignal.timeout(6000),
-      });
-      if (!response.ok) continue;
-      const payload = (await response.json()) as { data: ServedModel[] };
-      return { url, models: payload.data };
-    } catch {
-      // Unreachable on this URL; try the next one.
-    }
+  const losers = new AbortController();
+  const attempt = async (url: string, delayMs: number) => {
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    const response = await fetch(`${url}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.any([losers.signal, AbortSignal.timeout(6000)]),
+    });
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    const payload = (await response.json()) as { data: ServedModel[] };
+    return { url, models: payload.data };
+  };
+  try {
+    return await Promise.any(urls.map((url, i) => attempt(url, i * 300)));
+  } catch {
+    return undefined; // no URL answered
+  } finally {
+    losers.abort();
   }
-  return undefined;
 }
 
 export default async function (pi: ExtensionAPI) {
-  const env = process.env;
-  const endpoints: Endpoint[] = [
-    {
-      provider: "local-mlx",
-      name: "MLX (local)",
-      urls: [env.LOCAL_LLM_URL ?? "http://127.0.0.1:8080/v1"],
-      apiKey: "local",
-    },
-    {
-      provider: "mac-studio",
-      name: "BaseRT / Superfluid (Mac Studio)",
-      // LAN first, then Tailscale, as `llmctl query --studio` does.
-      urls: [
-        env.STUDIO_LLM_URL ?? "http://192.168.1.39:8453/v1",
-        env.STUDIO_LLM_TS_URL ?? "http://radus-mac-studio.myth-torino.ts.net:8453/v1",
-      ],
-      apiKey: studioKey(),
-    },
-  ];
-
   await Promise.all(
-    endpoints.map(async (endpoint) => {
-      const found = await listModels(endpoint.urls, endpoint.apiKey);
+    Object.entries(readEndpoints()).map(async ([provider, endpoint]) => {
+      const key = apiKey(endpoint.keyFile);
+      const found = await listModels(endpoint.urls, key);
       if (!found || found.models.length === 0) return;
 
-      pi.registerProvider(endpoint.provider, {
+      pi.registerProvider(provider, {
         name: endpoint.name,
         baseUrl: found.url,
-        apiKey: endpoint.apiKey,
+        apiKey: key,
         api: "openai-completions",
         // These servers implement the plain chat-completions subset only.
         compat: {
@@ -98,7 +96,7 @@ export default async function (pi: ExtensionAPI) {
           supportsReasoningEffort: false,
         },
         models: found.models.map((model) => {
-          const contextWindow = model.meta?.n_ctx ?? FALLBACK_CONTEXT;
+          const contextWindow = model.meta?.n_ctx ?? endpoint.context;
           const image = model.architecture?.input_modalities?.includes("image");
           return {
             id: model.id,
@@ -107,7 +105,7 @@ export default async function (pi: ExtensionAPI) {
             input: image ? ["text", "image"] : ["text"],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             contextWindow,
-            maxTokens: Math.min(MAX_OUTPUT, Math.floor(contextWindow / 2)),
+            maxTokens: Math.min(endpoint.maxOutput, Math.floor(contextWindow / 2)),
           };
         }),
       });
