@@ -1,5 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json"
-  // Providers and the default model come from ~/.config/opencode/opencode.json, which
-  // `llmctl clients` generates from ~/dev/infra/hosts/*.toml; opencode merges it with this file.
+  // Providers and the default model come from plugins/infra-inference.ts, which reads
+  // ~/.config/infra/endpoints.json (`llmctl clients` generates it from ~/dev/infra/hosts/*.toml).
 }
