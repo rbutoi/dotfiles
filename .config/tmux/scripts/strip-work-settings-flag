@@ -1,0 +1,28 @@
+#!/bin/sh
+# TEMPORARY. Removes `--settings ~/.claude/work-settings.json` from every tmux-resurrect save, so a
+# restored claude doesn't fail with "Settings file not found". tmux.conf runs it as part of
+# @resurrect-hook-post-save-all, right after each save.
+#
+# The auto mode rules used to reach claude through that flag, from the fish alias in private-dots'
+# work.fish. They moved into the live ~/.claude/settings.json, which every launcher reads, and the
+# file was deleted. Sessions started before the move still carry the flag. tmux-restore saves each
+# pane with its original flags and a restore puts them back, so without this step the flag would
+# survive every restore and point at a file that no longer exists.
+#
+# Remove this script and its tmux.conf hook once no running claude has the flag:
+#   ps -Ao args | grep -c '[w]ork-settings.json'    # 0 means it can go
+# That happens after the next tmux restore, or once the sessions started before the move exit.
+set -eu
+
+dir=${XDG_DATA_HOME:-$HOME/.local/share}/tmux/resurrect
+[ -d "$dir" ] || exit 0
+flag=" --settings $HOME/.claude/work-settings.json"
+
+# Rewrite in place through a temp file: BSD and GNU sed disagree on -i, and `last` is a symlink
+# that has to keep pointing at the same file name.
+grep -lF -- "$flag" "$dir"/tmux_resurrect_*.txt 2>/dev/null | while IFS= read -r f; do
+  tmp=$f.strip.$$
+  awk -v flag="$flag" '{ while ((i = index($0, flag)) > 0) $0 = substr($0, 1, i - 1) substr($0, i + length(flag)); print }' "$f" >"$tmp"
+  touch -r "$f" "$tmp" # keep the mtime prune-resurrect ages saves by
+  mv "$tmp" "$f"
+done
