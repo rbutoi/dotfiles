@@ -102,9 +102,10 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 `conf.d/` for early setup. Committed scripts with a bash/sh shebang stay POSIX/bash.
 
 **Local inference infrastructure lives in `~/dev/infra`.**
-That repo owns the Nix / Home Manager + `uv` + MLX / BaseRT (`superfluid`) server stack,
+That repo owns the Nix / Home Manager + `uv` + MLX / oMLX / BaseRT (`superfluid`) server stack,
 per-host services, and `llmctl`. A host's URL, model and context window are written once, in its
-`hosts/*.toml`; `llmctl clients` generates the files opencode and pi read (see that repo's README).
+`hosts/*.toml`; `llmctl clients` generates the file that opencode (a plugin) and pi (an extension)
+read (see that repo's README).
 `.config/aichat/config.yaml` can't read generated files, so its endpoints are copied by hand.
 `service.json` (opencode's background-service password) lives in `private-dots`, not here.
 
