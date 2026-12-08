@@ -28,7 +28,8 @@ config (see below).
 
 ```fish
 dotup                          # relink after add/rename/delete (dot update --skip-pull)
-dot update --dry -v            # preview; -v is needed to see already-linked
+dot update --dry -v            # preview; -v is needed to see already-linked. --dry never pulls
+dot update                     # git pull in every environment first, then relink; a repo with uncommitted edits is not pulled
 dot status                     # per-environment git status
 dot envs                       # resolved environments; --json for tooling
 dot prune --dry                # links we own that the envs no longer offer
