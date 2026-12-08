@@ -22,6 +22,15 @@ from before the move to Rex, and the owner asked for them to be reviewed, not re
 - [x] The Claudoscope spool, install marker, backup and notify hook in `~/.claude/`: deleted. No
       process or registration used them, and the last event was from November.
 
+- [x] `~/.local/bin` namespace, first group: the mise postinstall scripts moved to
+      `.config/mise/scripts/` and the launchd agents' programs (two Rancher helpers, one wifi
+      logger) to `~/.local/libexec/`, with their plists and the mise hook repointed and the agents
+      reloaded.
+- [x] `agent`, `agent-host`, `gork` and `cursor-agent` links removed from `~/.local/bin`. They are
+      aliases of one binary and a CLI installer's link, none typed. `grok` stays. The Grok updater
+      made them on 2026-12-07, so it may recreate them: if they reappear, remove them again and
+      look for a setting that stops it.
+
 ## Left to the owner
 
 - [ ] `~/Library/Application Support/Claudoscope` (about 10 MB) and
@@ -49,4 +58,12 @@ from before the move to Rex, and the owner asked for them to be reviewed, not re
       `resurrect-resume.sh` and its SessionStart/SessionEnd registrations were added recently by
       another session, so ask the owner whether the Zellij pieces are still wanted before
       removing them. The tmux `claude-resume` script is the same question.
+- [ ] `~/.local/bin` namespace, rest: tools typed only a few times with no callers
+      (`cpu_windows.py`, `git_fetch_status.py`, `rss_frequency.py`, `gh-stack-push-each`,
+      `who-approved*`, `tim_visualizer.py`, `claude-timeline.py`, `mcp-park.py`, `scc-commits`),
+      and the daemon links from other installers (`superfluid-noded`, `superfluid-workerd`,
+      `superfluid-0.2.6`, `hc`, `herdr-core`, `herdr-app`, `new-api`, `loguserdata*`,
+      `cloud-tool.cmd`). Two installed binaries are launched by full path already and could move
+      out: `claudeline` (a plugin's, which `settings.json` may not use) and the Datadog MCP CLI.
+      Ask the owner which to move before touching them.
 - [ ] Anything else found along the way: add it here.
