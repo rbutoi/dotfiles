@@ -37,8 +37,7 @@ tools that don't follow the row; [FEATURES.md](FEATURES.md) is the same, one col
 | `ctrl+shift+arrows` | resize pane | |
 | `ctrl+shift+1`–`9` | move the pane to tab N | tmux: prefix and `shift+N` instead; Zellij, kitty: not bound |
 | `cmd+d` | reaches the program: Claude Code's push-to-talk | |
-| `cmd+=` / `cmd+-` / `cmd+0` | text size of every pane in the session: bigger, smaller, back to the default | kitty: `cmd+=` and `cmd+-` only, no reset |
-| `cmd+alt+=` / `cmd+alt+-` / `cmd+alt+0` | text size of the focused pane only | Rex only |
+| `cmd+=` / `cmd+-` / `cmd+0` | text size: bigger, smaller, back to the default | kitty: `cmd+=` and `cmd+-` only, no reset |
 
 ## Copy mode: Emacs keys
 

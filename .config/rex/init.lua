@@ -42,58 +42,11 @@ rex.bind("ctrl+shift+down", "pane.resize", { amount = 4, direction = "down" })
 -- cmd+d (Split Right by default) reaches the program instead; see KEYS.md.
 rex.unbind("cmd+d")
 
--- text size: cmd+= / cmd+- / cmd+0 step every pane in the session; cmd+alt with the same
--- keys steps only the focused pane. Each pane is stepped on its own and the default in
--- Settings > Terminal > Typography is never written here, so cmd+0 returns to it (the
--- settings action writes it, and its reset goes to Rex's factory size). display-font sets
--- that default per display. A pane opened later starts
--- at the default, and panes in other sessions are not stepped.
-local function app_client_id(session_id)
-  local res, err = rex.call("session.list_clients", { session_id = session_id })
-  if not res then error(err) end
-  for _, client in ipairs(res.clients) do
-    if client.info.kind == "app" then return client.client_id end
-  end
-  error("no Rex app is attached to the session")
-end
-
-local function font_all(action)
-  return function(ctx)
-    local view, verr = rex.session.view{ session_id = ctx.session_id }
-    if not view then error(verr) end
-    local client_id = app_client_id(ctx.session_id)
-    for _, win in ipairs(view.windows) do
-      for _, layer in ipairs(win.layers) do
-        for _, b in ipairs(layer.blocks) do
-          local _, perr = rex.call("client.perform", {
-            client_id = client_id,
-            action = action,
-            block_id = b.block_id,
-            session_id = ctx.session_id,
-          })
-          -- A pane that can't take the step, such as a reset at the default size, is
-          -- refused with "isn't available here right now". The error carries no code
-          -- when it reaches Lua, so the message is what is matched.
-          if perr and not tostring(perr):find("isn't available", 1, true) then error(perr) end
-        end
-      end
-    end
-  end
-end
-for _, step in ipairs{ "increase", "decrease", "reset" } do
-  rex.action{
-    name = "font_all_" .. step,
-    title = step:sub(1, 1):upper() .. step:sub(2) .. " Font Size in Every Pane",
-    run = font_all("client.font." .. step),
-  }
-end
-rex.bind("cmd+=", "font_all_increase")
-rex.bind("cmd+shift+=", "font_all_increase") -- the "+" spelling of cmd+=
-rex.bind("cmd+-", "font_all_decrease")
-rex.bind("cmd+0", "font_all_reset")
-rex.bind("cmd+alt+=", "client.font.increase")
-rex.bind("cmd+alt+-", "client.font.decrease")
-rex.bind("cmd+alt+0", "client.font.reset")
+-- text size: Rex's own cmd+= / cmd+- / cmd+0 step the focused pane, and stay as shipped.
+-- Stepping every pane is not possible from here: the font actions ignore the pane they are
+-- aimed at and always act on the focused one, so a loop over the panes steps that one pane
+-- once per pane. The setting action that applies to all panes writes the default size in
+-- Settings, so it would overwrite it. See display-font below for the per-display default.
 
 -- display-font sets the default size per display (display-font.toml), since Rex has no
 -- display information of its own. Rex starts it here, detached because Rex would stop it

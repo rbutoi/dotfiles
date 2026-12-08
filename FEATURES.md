@@ -68,7 +68,6 @@ runs inside it).
 
 | Capability | Rex | kitty | Zellij | tmux | Ghostty |
 | --- | --- | --- | --- | --- | --- |
-| Text size of one pane (`cmd+alt+=` / `-` / `0`) | ✓ | – | – | – | – |
 | Text size per display (`display-font`) | ✓ | – | – | – | – |
 | Sessions restored after a restart | ✓ | ~ | ✓ | ✓ | in |
 | Resume Claude Code sessions after a restart | ✓ | – | – | ✓ | in |
@@ -88,9 +87,9 @@ runs inside it).
 - **`cmd+d`**: unbound in Rex (so it reaches the program) and in Ghostty, and unbound by
   default in kitty. Whether it actually arrives at Claude Code through each of Rex, tmux
   and Zellij needs the kitty keyboard protocol with Super passed through, and is untested.
-- **Text size, `cmd+=` / `cmd+-` / `cmd+0`**: Rex steps every pane in the session. kitty binds
-  `cmd+=` and `cmd+-` only (no reset). Ghostty's are its own defaults, not set here. Zellij and
-  tmux have none: a multiplexer inside a terminal uses the terminal's.
+- **Text size, `cmd+=` / `cmd+-` / `cmd+0`**: Rex's shipped keys, which step the focused pane.
+  kitty binds `cmd+=` and `cmd+-` only (no reset). Ghostty's are its own defaults, not set
+  here. Zellij and tmux have none: a multiplexer inside a terminal uses the terminal's.
 - **Per-display text size**: macOS has no per-display font setting and Rex exposes no display
   information, so `.config/rex/display-font` reads the display from macOS and sets Rex's
   default size from `.config/rex/display-font.toml`. Rex starts it from `init.lua` and it ends
