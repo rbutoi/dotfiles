@@ -4,30 +4,21 @@
 <dict>
 	<key>Label</key>
 	<string>dev.radu.rancher-idle-quit</string>
-	<!-- launchd's PATH has no mise shims, so call uv by its install path rather than via the shebang.
-	     The script's docstring says what counts as idle; the 30 here is the minutes it must last. -->
+	<!-- The script's docstring says what counts as idle and sets the idle window. launchd does not
+	     expand ~, hence the full paths. -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/radu/.local/share/mise/installs/uv/latest/uv-aarch64-apple-darwin/uv</string>
-		<string>run</string>
-		<string>--script</string>
 		<string>/Users/radu/.local/libexec/rancher-idle-quit.py</string>
-		<string>--idle-minutes</string>
-		<string>30</string>
 	</array>
 	<!-- Each check looks for docker events since the previous one, so the interval must stay below
-	     the idle window. launchd does not fire it while the Mac sleeps, and the script's idle clock
-	     does not count sleep either. -->
+	     the idle window. -->
 	<key>StartInterval</key>
 	<integer>300</integer>
 	<key>RunAtLoad</key>
 	<true/>
+	<!-- Background means low CPU and I/O priority. -->
 	<key>ProcessType</key>
 	<string>Background</string>
-	<key>LowPriorityIO</key>
-	<true/>
-	<key>Nice</key>
-	<integer>10</integer>
 	<key>StandardOutPath</key>
 	<string>/Users/radu/Library/Logs/rancher-idle-quit.log</string>
 	<key>StandardErrorPath</key>

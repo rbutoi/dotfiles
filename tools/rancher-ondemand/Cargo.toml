@@ -1,0 +1,11 @@
+[package]
+name = "rancher-ondemand"
+version = "0.1.0"
+edition = "2024"
+description = "Socket that starts Rancher Desktop on the first docker connection and forwards to it"
+
+# No dependencies: std covers sockets and threads, and the one launchd call is declared by hand.
+
+[profile.release]
+lto = true
+strip = true

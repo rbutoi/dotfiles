@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs the on-demand docker socket proxy (tools/rancher-ondemand), building it first if the
+# binary is missing or older than its source. The build output is not tracked, so without this a
+# fresh checkout would have a socket for DOCKER_HOST and nothing behind it. `exec` keeps the
+# process, which is what lets the program take over the socket launchd holds for it.
+#
+# After editing the program, restart it so the next start rebuilds:
+#   launchctl kickstart -k gui/$(id -u)/dev.radu.rancher-ondemand
+#
+# Finds the project by following its own symlink back into the repo, since launchd runs it from
+# ~/.local/libexec. launchd's PATH has no cargo.
+self=$(readlink "$0" || echo "$0")
+project=$(cd "$(dirname "$self")/../../../../tools/rancher-ondemand" && pwd) || exit 1
+bin=$project/target/release/rancher-ondemand
+PATH=$HOME/.cargo/bin:$PATH
+
+if [ ! -x "$bin" ] || [ "$project/src/main.rs" -nt "$bin" ] || [ "$project/Cargo.toml" -nt "$bin" ]; then
+    cargo build --release --quiet --manifest-path "$project/Cargo.toml" || exit 1
+fi
+exec "$bin"
