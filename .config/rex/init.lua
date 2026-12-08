@@ -175,8 +175,12 @@ move("ctrl+n", "down")
 move("ctrl+p", "up")
 move("ctrl+a", "line_start")
 move("ctrl+e", "line_end")
-move("alt+f", "word_forward")
+-- alt+f / alt+b move by word as the shell does, and punctuation splits words; with ctrl the
+-- unit is a whitespace-delimited word, so a path or an option takes one press.
+move("alt+f", "word_end")
 move("alt+b", "word_backward")
+move("ctrl+alt+f", "big_word_end")
+move("ctrl+alt+b", "big_word_backward")
 move("ctrl+v", "page_down")
 move("alt+v", "page_up")
 move("alt+shift+,", "history_top")
