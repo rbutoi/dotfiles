@@ -52,5 +52,3 @@ emacsclient -nw --eval \
 (save-buffers-kill-terminal))))"
 
 rm -f $tmpfile
-rm -f $tmpfile
-rm -f $tmpfile
