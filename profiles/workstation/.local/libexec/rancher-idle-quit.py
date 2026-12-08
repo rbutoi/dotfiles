@@ -1,14 +1,10 @@
-#!/usr/bin/env -S uv run --script
-# /// script
-# requires-python = ">=3.11"
-# dependencies = []
-# ///
+#!/usr/bin/python3
 """
 rancher-idle-quit
 =================
 Quits Rancher Desktop once nothing has used it for a while, so its VM stops holding RAM (12 GB
 here) for work that is not happening. Run by launchd every five minutes
-(`dev.radu.rancher-idle-quit`). Starting it again is `rancher-ondemand.py`'s job: the first docker
+(`dev.radu.rancher-idle-quit`). Starting it again is `rancher-ondemand`'s job: the first docker
 client to connect after a quit brings it back.
 
     rancher-idle-quit.py              # one check; quits Rancher if it has been idle long enough
@@ -55,7 +51,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import time
@@ -63,10 +58,9 @@ from datetime import datetime
 from pathlib import Path
 
 RD = Path.home() / ".rd"
-DOCKER = RD / "bin" / "docker"
-RDCTL = RD / "bin" / "rdctl"
 # The real socket, never `ondemand.sock`: asking whether Rancher is idle must not start it.
-DOCKER_HOST = f"unix://{RD}/docker.sock"
+DOCKER = [str(RD / "bin" / "docker"), "-H", f"unix://{RD}/docker.sock"]
+RDCTL = str(RD / "bin" / "rdctl")
 APP_PATTERN = r"Rancher Desktop\.app/Contents/MacOS/Rancher Desktop$"
 
 CLIENTS = {"docker", "docker-compose", "docker-buildx", "nerdctl"}
@@ -85,13 +79,10 @@ def log(msg: str) -> None:
     print(f"{datetime.now().isoformat(timespec='seconds')} {msg}", flush=True)
 
 
-def run(cmd: list[str | Path], timeout: float) -> str | None:
+def run(cmd: list[str], timeout: float) -> str | None:
     """Stdout of the command, or None if it failed, timed out or is missing."""
-    env = {**os.environ, "DOCKER_HOST": DOCKER_HOST}
     try:
-        p = subprocess.run(
-            [str(c) for c in cmd], capture_output=True, text=True, timeout=timeout, env=env
-        )
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except (subprocess.TimeoutExpired, OSError):
         return None
     return p.stdout if p.returncode == 0 else None
@@ -107,8 +98,8 @@ def docker_clients() -> list[str]:
     found = []
     for line in out.splitlines():
         pid, _, comm = line.strip().partition(" ")
-        if Path(comm.strip()).name in CLIENTS and int(pid) != os.getpid():
-            found.append(f"{pid} {Path(comm.strip()).name}")
+        if (name := Path(comm.strip()).name) in CLIENTS:
+            found.append(f"{pid} {name}")
     return found
 
 
@@ -119,7 +110,7 @@ def is_infra(namespace: str, name: str) -> bool:
 def workload_containers() -> list[str] | None:
     """Names of running workload containers, or None if the daemon did not answer."""
     out = run(
-        [DOCKER, "ps", "--format", '{{.Names}}\t{{.Label "io.kubernetes.pod.namespace"}}'], 20
+        [*DOCKER, "ps", "--format", '{{.Names}}\t{{.Label "io.kubernetes.pod.namespace"}}'], 20
     )
     if out is None:
         return None
@@ -129,13 +120,8 @@ def workload_containers() -> list[str] | None:
 
 def workload_events(since: int, until: int) -> list[str] | None:
     """`type action` of every non-infrastructure docker event in [since, until]."""
-    out = run(
-        [
-            DOCKER, "events", "--since", str(since), "--until", str(until),
-            "--format", "{{json .}}",
-        ],
-        60,
-    )  # fmt: skip
+    cmd = [*DOCKER, "events", "--since", str(since), "--until", str(until), "--format", "{{json .}}"]
+    out = run(cmd, 60)
     if out is None:
         return None
     events = []
@@ -173,12 +159,14 @@ def busy_reasons(since: int, until: int) -> list[str]:
     elif events:
         reasons.append(f"{len(events)} docker events since last check: {', '.join(sorted(set(events)))}")
 
+    if reasons:
+        return reasons  # the VM probe is an ssh into the guest, so it only runs when nothing else answered
     load = vm_load5()
     if load is None:
-        reasons.append("VM load unreadable")
-    elif load >= LOAD5_BUSY:
-        reasons.append(f"VM 5-minute load {load:.2f} >= {LOAD5_BUSY}")
-    return reasons
+        return ["VM load unreadable"]
+    if load >= LOAD5_BUSY:
+        return [f"VM 5-minute load {load:.2f} >= {LOAD5_BUSY}"]
+    return []
 
 
 def read_state(now_up: float) -> dict:
@@ -194,9 +182,7 @@ def read_state(now_up: float) -> dict:
 
 def write_state(state: dict) -> None:
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state))
-    tmp.replace(STATE)
+    STATE.write_text(json.dumps(state))  # a torn write reads back as no state, which is safe
 
 
 def main() -> int:
@@ -226,8 +212,8 @@ def main() -> int:
 
     if args.dry_run:
         print("in use:" if reasons else "idle:", *(reasons or ["nothing uses Rancher"]), sep="\n  ")
-        print(f"idle for {idle_for / 60:.1f} of {args.idle_minutes:g} minutes: "
-              + ("would quit now" if due else "would leave it running"))  # fmt: skip
+        verdict = "would quit now" if due else "would leave it running"
+        print(f"idle for {idle_for / 60:.1f} of {args.idle_minutes:g} minutes: {verdict}")
         return 0
 
     if due:
