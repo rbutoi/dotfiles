@@ -1,47 +1,51 @@
--- Rex config. Stays close to Rex's defaults; only tmux habits are added.
+-- Rex config: Rex's defaults plus the shared bindings in KEYS.md.
 
--- tmux prefix: ctrl+j
+-- prefix: ctrl+j; pressed twice it sends a literal ctrl+j
 rex.bind("ctrl+j>ctrl+j", "pane.send_key", { key = "ctrl+j" })
 rex.bind("ctrl+j>shift+r", "client.config.reload")
 
--- tabs (tmux windows)
-rex.bind("ctrl+j>c", "client.tab.new")
-rex.bind("ctrl+j>ctrl+c", "client.tab.new")
-rex.bind("ctrl+j>ctrl+n", "client.tab.next")
-rex.bind("ctrl+j>ctrl+p", "client.tab.previous")
--- tmux last-window. Rex 1.0 has no tab-only "recent" action; navigate.back returns to the
--- previous pane in any tab, and repeating it keeps going back.
-rex.bind("ctrl+j>l", "client.navigate.back")
-rex.bind("ctrl+j>ctrl+l", "client.navigate.back")
--- tmux asks "kill-window? (y/n)" first; this closes at once instead. Rex 1.0 can reopen
--- the closed tab with session.undo_close (shift+cmd+t), but only when the server running
--- the session is a 1.0 one: a server left over from before the update does not offer it.
+-- Binds a prefix key, and the same key with ctrl held, so ctrl need not be let go of
+-- between the prefix and the key.
+local function both(key, action, args)
+  rex.bind("ctrl+j>" .. key, action, args)
+  rex.bind("ctrl+j>ctrl+" .. key, action, args)
+end
+
+-- tabs
+both("c", "client.tab.new")
+both("n", "client.tab.next")
+both("p", "client.tab.previous")
+-- last tab: Rex has no tab-only "recent" action; navigate.back returns to the previous
+-- pane, in any tab.
+both("l", "client.navigate.back")
+rex.bind("ctrl+j>,", "client.tab.rename")
+for i = 1, 9 do
+  rex.bind("ctrl+j>" .. i, "client.tab.goto", { index = i })
+end
+-- session.undo_close (shift+cmd+t) reopens a closed tab.
 rex.bind("ctrl+j>k", "client.tab.close")
 
--- sessions, tmux prefix s. session.next cycles through the sidebar, so with two
--- sessions it goes straight to the other one; pressing s again wraps back. cmd+k
--- (Change Session…) opens the picker, which is the way to jump when there are many.
-rex.bind("ctrl+j>s", "session.next")
--- doubled-ctrl variant repeats s, the way tabs and panes bind ctrl+n/ctrl+p, ctrl+f/ctrl+b.
-rex.bind("ctrl+j>ctrl+s", "session.next")
-
 -- panes
-rex.bind("ctrl+j>f", "pane.focus_next")
-rex.bind("ctrl+j>b", "pane.focus_previous")
-rex.bind("ctrl+j>ctrl+f", "pane.focus_next")
-rex.bind("ctrl+j>ctrl+b", "pane.focus_previous")
+both("f", "pane.focus_next")
+both("b", "pane.focus_previous")
 rex.bind("ctrl+j>\\", "pane.split", { direction = "right" })
 rex.bind("ctrl+j>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>shift+-", "pane.split", { direction = "down" })
-rex.bind("ctrl+j>z", "pane.zoom")
-rex.bind("ctrl+j>ctrl+z", "pane.zoom")
+rex.bind("ctrl+j>x", "pane.close")
+both("z", "pane.zoom")
 rex.bind("ctrl+j>shift+'", "pane.move_to_new_tab")
+-- resize without the prefix
 rex.bind("ctrl+shift+left", "pane.resize", { amount = 4, direction = "left" })
 rex.bind("ctrl+shift+right", "pane.resize", { amount = 4, direction = "right" })
 rex.bind("ctrl+shift+up", "pane.resize", { amount = 4, direction = "up" })
 rex.bind("ctrl+shift+down", "pane.resize", { amount = 4, direction = "down" })
 
--- ctrl+shift+N moves the focused pane into tab N (like tmux join-pane -t :N).
+-- sessions: session.next cycles the sidebar, so with two it flips between them. prefix w
+-- (or cmd+k) opens the picker.
+both("s", "session.next")
+rex.bind("ctrl+j>w", "session.switch")
+
+-- ctrl+shift+N moves the focused pane into tab N.
 rex.action{
   name = "move_pane_to_tab",
   title = "Move Pane to Tab N",
@@ -77,7 +81,7 @@ for i = 1, 9 do
   rex.bind("ctrl+shift+" .. i, "move_pane_to_tab", { index = i })
 end
 
--- tmux's even-horizontal / even-vertical layouts (prefix alt-1 / alt-2). Rex has no
+-- Even layouts, side by side or stacked (prefix alt+1 / alt+2). Rex has no
 -- preset layouts, and pane.balance keeps the current nesting, so every tiled block is
 -- first chained beside its predecessor into a single row or column. The chain nests to
 -- the right (a | (b | (c | d))), so the border after block k of n gets 1/(n-k+1) of
@@ -126,17 +130,15 @@ rex.action{ name = "even_vertical", title = "Even Layout, Stacked", run = even_l
 rex.bind("ctrl+j>alt+1", "even_horizontal")
 rex.bind("ctrl+j>alt+2", "even_vertical")
 
--- copy mode: ctrl+j space (as in tmux) or Rex's shift+cmd+c
-rex.bind("ctrl+j>space", "pane.copy_mode.enter")
-rex.bind("ctrl+j>ctrl+space", "pane.copy_mode.enter")
-rex.bind("ctrl+j>]", "pane.paste")
-rex.bind("ctrl+j>ctrl+]", "pane.paste")
+-- copy mode: prefix space or [, or Rex's shift+cmd+c
+both("space", "pane.copy_mode.enter")
+rex.bind("ctrl+j>[", "pane.copy_mode.enter")
+both("]", "pane.paste")
 
--- Copy mode follows tmux's emacs mode table (tmux.conf sets no mode-keys), with no vi
--- keys. The built-in key mode is named "copy"; bindings written under any other name
--- (an earlier "copy_mode/" was one) land in a mode nothing ever activates. Rex's config
--- bindings stack over the client's shipped vi defaults, so those are blocked key by key:
--- a blocked key does nothing in the mode.
+-- Copy mode uses Emacs keys, with no vi keys. The built-in key mode is named "copy";
+-- bindings written under any other name land in a mode nothing ever activates. Rex's
+-- config bindings stack over the client's shipped vi defaults, so those are blocked key
+-- by key: a blocked key does nothing in the mode.
 local cm = "copy/"
 rex.unbind{ mode = "copy" }
 for _, key in ipairs{
@@ -173,7 +175,7 @@ rex.bind(cm .. "ctrl+w", "pane.copy_mode.yank")
 rex.bind(cm .. "n", "pane.copy_mode.search_again", { direction = "same" })
 rex.bind(cm .. "shift+n", "pane.copy_mode.search_again", { direction = "opposite" })
 
--- Keys with no emacs spelling that tmux keeps in its emacs table.
+-- Keys with no Emacs spelling that copy mode still takes.
 move("left", "left")
 move("right", "right")
 move("up", "up")
