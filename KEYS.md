@@ -35,6 +35,7 @@ tools that don't follow the row.
 | --- | --- | --- |
 | `ctrl+shift+arrows` | resize pane | |
 | `ctrl+shift+1`–`9` | move the pane to tab N | tmux: prefix and `shift+N` instead; Zellij, kitty: not bound |
+| `cmd+d` | reaches the program: Claude Code's push-to-talk | |
 
 ## Copy mode: Emacs keys
 

@@ -25,6 +25,8 @@ link-previews = true
 #
 
 keybind = global:ctrl+grave_accent=toggle_quick_terminal
+# cmd+d (new_split:right by default) reaches the program instead; see KEYS.md.
+keybind = super+d=unbind
 
 
 # MacOS note:
