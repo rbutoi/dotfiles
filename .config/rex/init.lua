@@ -33,6 +33,31 @@ rex.bind("ctrl+j>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>shift+-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>x", "pane.close")
 both("z", "pane.zoom")
+-- One key for a scratch terminal over the layout, like Zellij's ToggleFloatingPanes:
+-- with no floating pane in the active tab it opens one, otherwise it hides or restores
+-- it. Neither built-in is a toggle alone: pane.new_floating always makes another pane,
+-- and pane.minimize_floating never makes one. Close a float for good with the pane
+-- close key (ctrl+j x).
+local function has_floating(view)
+  for _, window in ipairs(view.windows) do
+    if window.window_id == view.active_window_id then
+      for _, layer in ipairs(window.layers) do
+        if layer.kind == "floating" then return true end
+      end
+    end
+  end
+  return false
+end
+rex.action{
+  name = "float_toggle",
+  title = "Toggle Floating Terminal",
+  run = function(ctx)
+    local view, err = rex.session.view{ session_id = ctx.session_id }
+    if err then error(err) end
+    rex.client.queue(has_floating(view) and "pane.minimize_floating" or "pane.new_floating")
+  end,
+}
+rex.bind("ctrl+j>m", "float_toggle")
 rex.bind("ctrl+j>shift+'", "pane.move_to_new_tab")
 -- resize without the prefix
 rex.bind("ctrl+shift+left", "pane.resize", { amount = 4, direction = "left" })
