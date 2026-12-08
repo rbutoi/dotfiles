@@ -16,7 +16,9 @@ managers cheap.
 Configs share one vocabulary: prefix, tab, pane, session, copy mode, resurrection. A
 config's comments describe what a binding or setting does in those terms, and never by
 reference to the tool it replaced, so each file reads on its own and nothing goes stale
-when the old tool is gone.
+when the old tool is gone. Naming another tool is fine when a setting is about working
+with it, such as an outer terminal's terminfo name. [KEYS.md](KEYS.md) lists the shared
+bindings.
 
 ## Prefer open source with independent governance
 
@@ -49,6 +51,9 @@ everything else.
   report bugs upstream, and switch if they go somewhere I don't want to follow.
 
 The test is whether the extra piece would survive me not touching it for six months.
+That is also why settings shared between tools are kept in step by hand against one
+table, not generated from it: a generator needs a translator for every tool's syntax, and
+a build step in a repo that is otherwise the live config.
 
 ## Providers are configuration, not architecture
 
