@@ -44,8 +44,9 @@ rex.unbind("cmd+d")
 
 -- text size: cmd+= / cmd+- / cmd+0 step every pane in the session; cmd+alt with the same
 -- keys steps only the focused pane. Each pane is stepped on its own and the default in
--- Settings > Terminal > Typography is never written, so cmd+0 returns to it (the settings
--- action writes it, and its reset goes to Rex's factory size). A pane opened later starts
+-- Settings > Terminal > Typography is never written here, so cmd+0 returns to it (the
+-- settings action writes it, and its reset goes to Rex's factory size). display-font sets
+-- that default per display. A pane opened later starts
 -- at the default, and panes in other sessions are not stepped.
 local function app_client_id(session_id)
   local res, err = rex.call("session.list_clients", { session_id = session_id })
@@ -93,6 +94,16 @@ rex.bind("cmd+0", "font_all_reset")
 rex.bind("cmd+alt+=", "client.font.increase")
 rex.bind("cmd+alt+-", "client.font.decrease")
 rex.bind("cmd+alt+0", "client.font.reset")
+
+-- display-font sets the default size per display (display-font.toml), since Rex has no
+-- display information of its own. Rex starts it here, detached because Rex would stop it
+-- when the load ends, and it ends itself when the server's socket goes; a copy that is
+-- already running makes a new one exit, so a reload leaves exactly one. A command started
+-- at load has no uv on its PATH, so it runs through mise's uv shim by path.
+local home = os.getenv("HOME") or ""
+rex.exec.start({
+  home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/display-font", "run",
+}, { detach = true })
 
 -- sessions: session.next cycles the sidebar, so with two it flips between them. prefix w
 -- (or cmd+k) opens the picker.

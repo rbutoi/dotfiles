@@ -1,0 +1,146 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyobjc-framework-Quartz"]
+# ///
+"""
+display-font: give Rex a text size per display.
+
+WHY
+  Rex has one text size, and nothing in Rex says which display its window is on: the app
+  client reports no screen, and no action or event mentions one. macOS has no per-display
+  font setting either, so a size that suits the laptop panel is wrong on an external
+  monitor. This helper asks macOS where Rex's frontmost window is and sets the size that
+  display.toml maps that display to.
+
+WHAT IT DOES
+  It looks up the display under the centre of Rex's frontmost window (Quartz window list,
+  which needs no extra permission for geometry) and, when that display changes, sets
+  Settings > Terminal > Typography > Font size with
+  `rex do client.setting.terminal.typography.size value=N`. That setting is the default
+  every pane starts from, so cmd+0 (see init.lua) returns panes to the mapped size.
+  A display with no entry is left alone. Editing the mapping applies it within a poll.
+
+  Rex has one default size for all its windows, so with windows on two displays the size
+  follows the frontmost one. Two identical monitors share a name and so a size.
+
+  Rex owns its life. init.lua starts `run` when the config loads, and `run` exits when
+  Rex's server socket goes away, so nothing outlives Rex and no launchd job is needed. Rex
+  does not stop a command it started detached, and every config load starts one, so `run`
+  takes a lock on this file and a second copy exits at once. It polls every POLL seconds,
+  which is one Quartz call.
+
+MAPPING
+  display-font.toml next to this file (or $REX_DISPLAY_FONT). Keys are macOS display names,
+  which `display-font once` prints for the display Rex is on.
+
+USAGE
+  display-font once        apply the mapping now, and say which display and size
+  display-font run         the loop init.lua starts
+
+ENVIRONMENT
+  REX_BIN             the rex CLI (default: `rex` on PATH, else the app's own copy)
+  REX_DISPLAY_FONT    the mapping file
+"""
+
+import fcntl
+import os
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+import Quartz
+from AppKit import NSScreen
+
+POLL = 2
+HOME = Path.home()
+HERE = Path(__file__).resolve().parent
+MAPPING = Path(os.environ.get("REX_DISPLAY_FONT", HERE / "display-font.toml"))
+SOCKET = HOME / "Library/Application Support/rex/server.sock"
+APP_REX = HOME / (
+    "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current"
+    "/Rex Server.app/Contents/MacOS/rex"
+)
+
+
+def rex_bin() -> str:
+    return os.environ.get("REX_BIN") or shutil.which("rex") or str(APP_REX)
+
+
+def rex_display() -> str | None:
+    """The name of the display under the centre of Rex's frontmost window, if it has one."""
+    windows = Quartz.CGWindowListCopyWindowInfo(
+        Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
+        Quartz.kCGNullWindowID,
+    )
+    # The list is front to back; layer 0 is an ordinary window, not the menu bar or a popup.
+    bounds = next(
+        (
+            w["kCGWindowBounds"]
+            for w in windows
+            if w.get("kCGWindowOwnerName") == "Rex" and w.get("kCGWindowLayer") == 0
+        ),
+        None,
+    )
+    if bounds is None:
+        return None
+    centre = Quartz.CGPointMake(
+        bounds["X"] + bounds["Width"] / 2, bounds["Y"] + bounds["Height"] / 2
+    )
+    for screen in NSScreen.screens():
+        display_id = screen.deviceDescription()["NSScreenNumber"]
+        # CGDisplayBounds shares the window list's top-left-origin coordinates.
+        if Quartz.CGRectContainsPoint(Quartz.CGDisplayBounds(display_id), centre):
+            return str(screen.localizedName())
+    return None
+
+
+def sizes() -> dict[str, float]:
+    with MAPPING.open("rb") as f:
+        return tomllib.load(f).get("sizes", {})
+
+
+def apply(size: float) -> bool:
+    # --autostart=false so this never starts a Rex server by itself.
+    done = subprocess.run(
+        [rex_bin(), "--autostart=false", "do",
+         "client.setting.terminal.typography.size", f"value={size}"],
+        capture_output=True,
+    )
+    return done.returncode == 0
+
+
+def reconcile() -> str:
+    name = rex_display()
+    if name is None:
+        return "no Rex window on screen"
+    size = sizes().get(name)
+    if size is None:
+        return f"{name}: no entry in {MAPPING.name}, size left alone"
+    return f"{name}: size {size}" + ("" if apply(size) else " (rex do failed)")
+
+
+def run() -> None:
+    lock = Path(__file__).open("rb")  # held until exit
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return
+    last: tuple[str | None, float] | None = None
+    while SOCKET.exists():
+        state = (rex_display(), MAPPING.stat().st_mtime)
+        if state != last:
+            print(reconcile(), flush=True)
+            last = state
+        time.sleep(POLL)
+
+
+COMMANDS = {"once": lambda: print(reconcile()), "run": run}
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
+        sys.exit(__doc__)
+    COMMANDS[sys.argv[1]]()
