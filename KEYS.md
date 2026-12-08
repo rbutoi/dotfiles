@@ -40,7 +40,8 @@ tools that don't follow the row.
 
 ## Copy mode: Emacs keys
 
-`ctrl+n` / `ctrl+p` line, `ctrl+v` / `alt+v` page, `alt+<` / `alt+>` top and bottom,
+`ctrl+n` / `ctrl+p` line, `alt+f` / `alt+b` word, `ctrl+alt+f` / `ctrl+alt+b` whole word
+(tmux: matching bracket instead), `ctrl+v` / `alt+v` page, `alt+<` / `alt+>` top and bottom,
 `ctrl+s` / `ctrl+r` search, `q`, `esc` or `ctrl+g` to leave (tmux: `ctrl+g` only clears
 the selection). Where copy mode can select, `ctrl+space` marks and `alt+w` copies.
 Zellij's copy mode only scrolls and searches; it selects with the mouse, and `e` opens

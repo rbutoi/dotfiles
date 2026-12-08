@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Type the last `claude ... --resume <id>` line from a pane's scrollback onto its
-# command line and run it. Bound in init.lua as `prefix r`, the same key as tmux's
-# .config/tmux/scripts/claude-resume, which this follows.
+# command line and run it. Bound in init.lua as `prefix r`.
 #
 # When a Claude Code session exits it prints "Resume this session with:" followed
 # by the exact command, including `--worktree "<name>"` when the session was
