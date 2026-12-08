@@ -18,32 +18,10 @@ rex.bind("ctrl+j>ctrl+l", "client.navigate.back")
 -- the session is a 1.0 one: a server left over from before the update does not offer it.
 rex.bind("ctrl+j>k", "client.tab.close")
 
--- sessions, tmux prefix s. Goes to the other session: straight there when there is only
--- one, otherwise a picker over the others with the current session left out, so Return
--- takes the first. (cmd+k's picker lists every session and starts on the current one.)
-rex.action{
-  name  = "switch_session",
-  title = "Switch to Other Session",
-  run   = function(ctx)
-    local res, err = rex.call("session.list")
-    if res == nil then error(err, 0) end
-    local items = {}
-    for _, s in ipairs(res.sessions) do
-      if s.session_id ~= ctx.session_id then
-        items[#items + 1] = { id = s.session_id, title = s.label or s.session_id, icon = "terminal" }
-      end
-    end
-    if #items == 0 then return end
-    local target = #items == 1 and items[1].id or rex.ui.pick{ title = "Switch session", items = items }
-    if target == nil then return end
-    -- queue, not rex.client.perform: perform is not callable from an action in Rex
-    -- 1.0.1-preview ("attempt to call a non-function object"). queue runs the client's own
-    -- action once this one returns.
-    rex.client.queue("session.select", { session_id = target })
-  end,
-}
-rex.bind("ctrl+j>s", "switch_session")
-rex.bind("ctrl+j>ctrl+s", "switch_session")
+-- sessions, tmux prefix s. session.next cycles through the sidebar, so with two
+-- sessions it goes straight to the other one; pressing s again wraps back. cmd+k
+-- (Change Session…) opens the picker, which is the way to jump when there are many.
+rex.bind("ctrl+j>s", "session.next")
 
 -- panes
 rex.bind("ctrl+j>f", "pane.focus_next")
