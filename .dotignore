@@ -9,11 +9,12 @@
 # exists here, so nothing dangles and it simply drops out of the tree. Run
 # `dot prune` after adding a pattern.
 
-# Agent instructions belong to this repo, not to $HOME. A CLAUDE.md at the $HOME
-# root is read as project instructions by any agent session started there, which
-# would silently apply this repo's conventions to unrelated work.
-AGENTS\.md
-CLAUDE\.md
+# Markdown at the repo root is about this repo (AGENTS.md, CLAUDE.md, PHILOSOPHY.md), not
+# config for $HOME. A CLAUDE.md at the $HOME root would be read as project instructions by
+# any agent session started there, silently applying this repo's conventions to unrelated
+# work. The leading / matches the path from the repo root instead of any basename, so
+# nested .md files (.config/rectangle-pro/cheatsheet.md) still link.
+/[^/]*\.md
 
 # macOS system file
 \.DS_Store

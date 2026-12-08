@@ -24,6 +24,8 @@ deleting* files needs a relink (`dotup`).
 Current daily driver is macOS with fish; a large part of the tree is dormant Linux-era
 config (see below).
 
+Read [PHILOSOPHY.md](PHILOSOPHY.md) before adopting, replacing or porting a tool.
+
 ## Commands
 
 ```fish
@@ -140,7 +142,7 @@ overwriting `~/.config/opencode/service.json`.
 
 **`.dotignore` says what must never be linked into `$HOME`.** Per-repo, merged over
 dotfiler's built-in defaults; each line is an anchored case-insensitive regex matched
-against the basename of each file and directory, so a directory takes its contents along (a regex, not a glob). `AGENTS.md` and `CLAUDE.md` are there because
+against the basename of each file and directory, so a directory takes its contents along (a regex, not a glob); a leading `/` matches the path from the repo root instead. Root-level `.md` files are there because
 a `CLAUDE.md` at the `$HOME` root would be read as project instructions by any agent
 session started there. Adding a pattern does not unlink anything already linked — the
 file still exists here, so nothing dangles — so follow it with `dot prune`.

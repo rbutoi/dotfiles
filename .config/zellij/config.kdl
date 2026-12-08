@@ -1,13 +1,14 @@
-// Zellij config: the tmux.conf and Rex init.lua habits, and nothing else yet.
+// Zellij config: the shared bindings in KEYS.md, plus resurrection, and nothing else yet.
 //
 // Shape: Zellij starts in "locked" mode, where every key goes to the program in the pane,
-// and Ctrl j is the only key it takes. Ctrl j enters "tmux" mode, which holds the prefix
-// bindings below, and each binding drops back to locked. That is how tmux behaves, and it
-// is why the presets are cleared. The "default" preset binds Ctrl p/n/t/s/o/h/b/g/q
-// directly, which takes fish's and Emacs's own keys. "unlock-first" avoids that but returns
-// to "normal" mode after each action, and in normal mode single letters switch modes.
+// and the Ctrl j prefix is the only key it takes. The prefix enters the mode Zellij
+// names "tmux", which holds the bindings below, and each binding drops back to locked.
+// The presets are cleared because neither fits that: "default" binds Ctrl
+// p/n/t/s/o/h/b/g/q directly, which takes the shell's and editor's own keys, and
+// "unlock-first" returns to "normal" mode after each action, where single letters
+// switch modes.
 //
-// Zellij reloads this file when it changes, so tmux's `prefix R` needs no equivalent.
+// Zellij reloads this file when it changes, so there is no reload binding.
 // `zellij setup --dump-keybinds default` prints the stock bindings when a mode is worth
 // borrowing; the commented blocks below are candidates to enable later as they're missed.
 //
@@ -16,44 +17,41 @@
 
 default_mode "locked"
 
-// tmux's history-limit.
 scroll_buffer_size 20000
 
 show_startup_tips false
 show_release_notes false
 
-// Resurrection, on by default, replaces tmux-resurrect/continuum: an exited session shows
-// up in `zellij list-sessions`, and `zellij attach <name>` brings back its tabs and panes,
-// each pane's command waiting for Enter (`-f` runs them at once). Zellij saves the command
-// a pane was started with, so a pane that ran `claude` comes back as a fresh `claude`, not
-// `claude --resume <id>` as tmux-restore does. These two lines add the screen contents.
+// Resurrection. Zellij saves every session each minute (tabs, panes, their directories,
+// commands and, with these two lines, what each pane was showing), so a session that
+// exits or crashes stays in `zellij list-sessions`. `zellij attach -c <name>` brings it
+// back, or creates it; each pane's command waits for Enter, and `-f` runs them at once.
+// A pane comes back with the command it was started with, unless a program registers its
+// own from inside the pane: `zellij action set-resurrect-command -- <cmd> --resume <id>`.
 serialize_pane_viewport true
 scrollback_lines_to_serialize 1000
 
 // Later, maybe:
-// default_layout "compact"   // one status line like tmux, instead of tab bar + hint bar
-// pane_frames false          // tmux has no frames; frames carry titles and attention markers
-// copy_command "pbcopy"      // default is OSC 52 to the outer terminal, which Ghostty handles
-// on_force_close "quit"      // default "detach" keeps a session alive when its window closes
+// default_layout "compact"   // one status line, instead of tab bar + hint bar
+// pane_frames false          // frames cost space, but carry titles and attention markers
+// copy_command "pbcopy"      // default is OSC 52 to the outer terminal
+// on_force_close "quit"      // default "detach" keeps the session when its window closes
 
-// The built-in terminal (`zellij terminal`), with Ghostty's settings. Ghostty's
-// `macos-option-as-alt = true` is both Option keys.
+// The built-in terminal (`zellij terminal`).
 terminal {
     font "Ubuntu Mono"
     font_size 15
-    // Ghostty's font-thicken has no equivalent; Ubuntu Mono ships no medium weight.
     opacity 0.9
     blur true
     macos_option_as_alt "both"
-    // Ghostty's global ctrl+` quick terminal has no equivalent here. skhd could bind a
-    // key to `open -a Zellij`, or keep using Ghostty's quick terminal running zellij.
+    // No global quick-terminal key; skhd could bind one to `open -a Zellij`.
 }
 
 keybinds clear-defaults=true {
     locked {
         bind "Ctrl j" { SwitchToMode "Tmux"; }
 
-        // tmux/Rex resize without the prefix.
+        // Resize without the prefix.
         bind "Ctrl Shift Left" { Resize "Increase Left"; }
         bind "Ctrl Shift Right" { Resize "Increase Right"; }
         bind "Ctrl Shift Up" { Resize "Increase Up"; }
@@ -61,18 +59,16 @@ keybinds clear-defaults=true {
     }
 
     tmux {
-        // An unbound key leaves Zellij in tmux mode, where tmux would drop the prefix.
-        // Esc or Ctrl g gets out.
+        // An unbound key leaves the prefix active; Esc or Ctrl g cancels it.
         bind "Esc" "Ctrl g" { SwitchToMode "Locked"; }
-        // prefix prefix sends a literal Ctrl j (LF).
+        // prefix: ctrl+j; pressed twice it sends a literal ctrl+j
         bind "Ctrl j" { Write 10; SwitchToMode "Locked"; }
 
-        // tabs (tmux windows). New tabs and panes start in the focused pane's directory.
+        // tabs: new tabs and panes start in the focused pane's directory
         bind "c" "Ctrl c" { NewTab; SwitchToMode "Locked"; }
         bind "n" "Ctrl n" { GoToNextTab; SwitchToMode "Locked"; }
         bind "p" "Ctrl p" { GoToPreviousTab; SwitchToMode "Locked"; }
         bind "l" "Ctrl l" { ToggleTab; SwitchToMode "Locked"; }
-        // Closes at once, like Rex; tmux asked first.
         bind "k" { CloseTab; SwitchToMode "Locked"; }
         bind "," { SwitchToMode "RenameTab"; TabNameInput 0; }
         bind "1" { GoToTab 1; SwitchToMode "Locked"; }
@@ -93,12 +89,11 @@ keybinds clear-defaults=true {
         bind "-" "_" { NewPane "Down"; SwitchToMode "Locked"; }
         bind "z" "Ctrl z" { ToggleFocusFullscreen; SwitchToMode "Locked"; }
         bind "x" { CloseFocus; SwitchToMode "Locked"; }
-        // tmux break-pane / Rex pane.move_to_new_tab.
+        // Move the pane into a new tab of its own.
         bind "\"" { BreakPane; SwitchToMode "Locked"; }
 
         // sessions: s goes back to the previous session, or with no history to the next
-        // running one, so with two sessions it flips between them like Rex. w opens the
-        // picker, like tmux's choose-tree or Rex's cmd+k.
+        // running one, so with two sessions it flips between them. w opens the picker.
         bind "s" "Ctrl s" { ToggleSession; SwitchToMode "Locked"; }
         bind "w" {
             LaunchOrFocusPlugin "session-manager" {
@@ -109,41 +104,36 @@ keybinds clear-defaults=true {
         }
         bind "d" { Detach; }
 
-        // copy mode. Zellij's scroll mode only scrolls and searches: selecting is done with
-        // the mouse (copied on release), or with `e` there, which opens the scrollback in
-        // $EDITOR.
+        // copy mode: Zellij's scroll mode only scrolls and searches. Select with the mouse
+        // (copied on release), or press `e` there to open the scrollback in $EDITOR.
         bind "Space" "Ctrl Space" "[" { SwitchToMode "Scroll"; }
 
         // Later, maybe:
-        // tmux join-pane -t :N / Rex ctrl+shift+N. Zellij has no "move pane to tab N";
+        // Move the pane to another tab. Zellij has no "move pane to tab N";
         // BreakPaneLeft/Right moves the pane into the neighbouring tab.
         // bind "{" { BreakPaneLeft; SwitchToMode "Locked"; }
         // bind "}" { BreakPaneRight; SwitchToMode "Locked"; }
         //
-        // tmux even-horizontal / even-vertical (Rex prefix alt+1 / alt+2). Zellij's swap
-        // layouts cycle through vertical, horizontal and stacked arrangements of a tab.
+        // Even layouts, side by side or stacked. Zellij's swap layouts cycle through
+        // vertical, horizontal and stacked arrangements of a tab.
         // bind "Alt 1" { NextSwapLayout; SwitchToMode "Locked"; }
         // bind "Alt 2" { PreviousSwapLayout; SwitchToMode "Locked"; }
         //
-        // tmux prefix e: Emacs in its own tab.
-        // bind "e" "Ctrl e" { NewTab { layout "emacs"; }; SwitchToMode "Locked"; }  // needs layouts/emacs.kdl
+        // The editor in its own tab (needs a layouts/emacs.kdl).
+        // bind "e" "Ctrl e" { NewTab { layout "emacs"; }; SwitchToMode "Locked"; }
         //
-        // tmux prefix r: ~/.config/tmux/scripts/claude-resume reads the pane with
-        // `tmux capture-pane`; a port would use `zellij action dump-screen --full`.
-        //
-        // Floating panes have no tmux counterpart and are worth trying:
+        // Floating panes, worth trying:
         // bind "a" { ToggleFloatingPanes; SwitchToMode "Locked"; }
         //
-        // The attention inbox (OSC 7501 / Claude Code's "needs you"): jump to the next pane
-        // that wants input, in any session.
+        // Attention: jump to the next pane that wants input (OSC 7501), in any session.
         // bind "i" { GoToNextAttention; SwitchToMode "Locked"; }
         //
-        // Zellij's own resize/move/pane modes, for when the tmux keys run out:
+        // Zellij's own resize/move modes, for when the prefix keys run out:
         // bind "r" { SwitchToMode "Resize"; }
         // bind "m" { SwitchToMode "Move"; }
     }
 
-    // tmux copy mode's emacs table, as far as scroll mode can follow it. Search results
+    // Copy mode with Emacs keys, as far as scroll mode can follow them. Search results
     // scroll with the same keys.
     shared_among "scroll" "search" {
         bind "Esc" "q" "Ctrl g" { ScrollToBottom; SwitchToMode "Locked"; }
@@ -157,7 +147,7 @@ keybinds clear-defaults=true {
         bind "Alt >" { ScrollToBottom; }
         bind "Ctrl s" "Ctrl r" { SwitchToMode "EnterSearch"; SearchInput 0; }
         bind "e" { EditScrollback; SwitchToMode "Locked"; }
-        // Zellij extras: jump between shell prompts (needs fish's OSC 133 marks).
+        // Jump between shell prompts (needs the shell's OSC 133 marks).
         bind "Alt {" { ScrollToPreviousPrompt; }
         bind "Alt }" { ScrollToNextPrompt; }
     }
