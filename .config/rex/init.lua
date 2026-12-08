@@ -181,6 +181,18 @@ rex.bind(cm .. "q", "pane.copy_mode.exit")
 -- the yank binding ended copy mode right after every search. Yank with ctrl+w or alt+w.
 rex.unbind(cm .. "enter")
 
+-- Hosts: other Rex servers, reached with `rex -S LABEL ...`. A declaration here is read
+-- on every load, so the list follows the repo instead of whatever `rex hosts add` stored.
+-- (`rex hosts edit` on a declared host stores a replacement that shadows the declaration.)
+-- Endpoints are tried in order; ssh://studio and ssh://studio-ts are the aliases in
+-- ~/.ssh/config: the LAN name first, then the tailnet name, which ssh reaches through
+-- the userspace tailscaled's SOCKS proxy when one is running. The Studio needs a Rex
+-- server of its own (`rex server install ssh://studio`).
+rex.host{
+  label = "studio",
+  endpoints = { "ssh://studio", "ssh://studio-ts" },
+}
+
 -- Personal bindings (ccm's popup, search and next) live in rex_specific.lua, which
 -- the private dotfiles link in next to this file. It is optional.
 local config_home = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")
