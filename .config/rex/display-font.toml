@@ -1,0 +1,6 @@
+# Rex text size per display, read by display-font (see its header).
+# Keys are macOS display names; `display-font once` prints the one Rex is on. A display
+# with no entry keeps whatever size Rex already has.
+[sizes]
+"Built-in Retina Display" = 15
+"27M2V" = 14 # home external monitor
