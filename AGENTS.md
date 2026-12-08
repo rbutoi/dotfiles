@@ -47,6 +47,8 @@ emacs_bench.py profile [--functions elpaca] [--restart]   # where startup (and s
 
 slack_sections.py login <workspace>    # Slack sidebar sections and notification levels as TOML; configs in ~/.config/slack-sections (private-dots)
 slack_sections.py plan|apply|pull      # apply shows a before -> after table and asks once; pull asks before rewriting the file
+
+typewhisper_settings.py plan|apply|pull   # TypeWhisper's engine, API-server prefs and settings backup (backup.json is in private-dots); a stopgap until app settings move to Nix
 ```
 
 `dot` is `~/dev/dotfiler/bin/dot`; the tests for it are `uv run --with pytest pytest`
@@ -121,7 +123,7 @@ empty there and every request would fail with "Invalid or missing API key".
 **Some config dirs are real directories in `$HOME`, not whole-dir symlinks.**
 `.config/dotfiler/conf.d`, `.config/fish/conf.d`, `.config/fish/functions`, `.config/git`,
 `.config/jj`, `.config/jj/conf.d`, `.config/mise/conf.d`, `.config/emacs`, `.config/zed`,
-`.config/opencode`, `.claude/hooks`, `.claude/skills`, `.gemini/antigravity-cli`, `.pi/agent/extensions`, and `.local/bin` are either written into
+`.config/opencode`, `.config/typewhisper`, `.claude/hooks`, `.claude/skills`, `.gemini/antigravity-cli`, `.pi/agent/extensions`, and `.local/bin` are either written into
 by tools (fisher, Emacs, Zed, opencode, pi) or merged across
 multiple dotfiler environments (`dotfiles`, `profiles/*`, `private-dots`, `private-dots/work`), so
 `dot` links tracked files *individually* and generated or local files sit beside them untracked.
