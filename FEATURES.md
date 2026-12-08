@@ -71,7 +71,7 @@ runs inside it).
 | --- | --- | --- | --- | --- | --- |
 | Text size per display (`display-font`) | ✓ | – | – | – | – |
 | Sessions restored after a restart | ✓ | ~ | ✓ | ✓ | in |
-| Resume Claude Code sessions after a restart | ✓ | – | – | ✓ | in |
+| Resume Claude Code sessions after a restart | ✓ | – | ✓ | ✓ | in |
 
 ## Notes on the marks
 
@@ -101,7 +101,9 @@ runs inside it).
   through its built-in resurrection, tmux through plugins. kitty only builds sessions from
   session files.
 - **Resume Claude Code**: Rex and tmux bring a pane back as `claude --resume <id>`. Zellij
-  brings it back as the command it started with, a fresh `claude`, until a program registers
-  its own with `zellij action set-resurrect-command` from inside the pane. Nothing does yet.
+  does too, because Claude Code's `SessionStart` hook (`.claude/hooks/resurrect-resume.sh`)
+  registers that command for the pane with `zellij action set-resurrect-command`, and
+  `SessionEnd` clears it. Checked against `set-resurrect-command` in a throwaway session; a
+  full restart and `zellij attach` has not been run yet.
 - **Zellij `ctrl+shift+arrows` and `L`**: bound in the config, but not exercised in a
   running Zellij.
