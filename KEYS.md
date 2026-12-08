@@ -22,6 +22,7 @@ binding changes.
 | `-`, `_` | split down |
 | `z`, `ctrl+z` | zoom pane |
 | `x` | close pane |
+| `m` | floating terminal: open one, then hide or restore it |
 | `"` | move the pane to a new tab |
 | `s`, `ctrl+s` | previous session, or the next one |
 | `w` | session picker |

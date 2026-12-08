@@ -34,6 +34,7 @@ runs inside it).
 | `-` / `_` | split down | ✓ | ✓ | ✓ | ~ | in |
 | `z` | zoom pane | ✓ | ✓ | ✓ | ✓ | in |
 | `x` | close pane | ✓ | ✓ | ✓ | ~ | in |
+| `m` | floating terminal: open, hide, restore | ✓ | – | – | – | in |
 | `"` | move pane to a new tab | ✓ | ✓ | ✓ | ✓ | in |
 | `s` | previous session, else next | ✓ | ✓ | ✓ | ✓ | in |
 | `w` | session picker | ✓ | ✓ | ✓ | ✓ | in |
@@ -77,6 +78,8 @@ runs inside it).
 
 - **Rex `l`**: goes back to the previous pane, in any tab, because Rex has no tab-only
   "last" action.
+- **tmux `m`**: toggles mouse mode, not a floating terminal, so the same keys do different
+  things there. kitty and Zellij leave `m` unbound.
 - **tmux `k`, `x`**: ask before closing. **`_`** also gives the new pane all the height.
   **`ctrl+shift+1`–`9`**: moves the pane with the prefix and `shift+N` instead.
 - **kitty copy mode**: `space`, `[` open the scrollback in Emacs, so the copy-mode keys there
