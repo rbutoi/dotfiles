@@ -71,7 +71,7 @@ runs inside it).
 | Text size of one pane (`cmd+alt+=` / `-` / `0`) | ✓ | – | – | – | – |
 | Text size per display (`display-font`) | ✓ | – | – | – | – |
 | Sessions restored after a restart | ✓ | ~ | ✓ | ✓ | in |
-| Resume Claude Code sessions after a restart | ✓ | – | ✓ | ✓ | in |
+| Resume Claude Code sessions after a restart | ✓ | – | – | ✓ | in |
 
 ## Notes on the marks
 
@@ -96,7 +96,10 @@ runs inside it).
   default size from `.config/rex/display-font.toml`. Rex starts it from `init.lua` and it ends
   with Rex's server, so no launchd job is involved. It is Rex only by design.
 - **Sessions restored**: Rex through its resume rules (`claude` is a built-in rule), Zellij
-  through its built-in resurrection, tmux through plugins, which also restore the Claude
-  command. kitty only builds sessions from session files.
+  through its built-in resurrection, tmux through plugins. kitty only builds sessions from
+  session files.
+- **Resume Claude Code**: Rex and tmux bring a pane back as `claude --resume <id>`. Zellij
+  brings it back as the command it started with, a fresh `claude`, until a program registers
+  its own with `zellij action set-resurrect-command` from inside the pane. Nothing does yet.
 - **Zellij `ctrl+shift+arrows` and `L`**: bound in the config, but not exercised in a
   running Zellij.
