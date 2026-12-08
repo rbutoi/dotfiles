@@ -18,14 +18,13 @@ rex.bind("ctrl+j>ctrl+l", "client.navigate.back")
 -- the session is a 1.0 one: a server left over from before the update does not offer it.
 rex.bind("ctrl+j>k", "client.tab.close")
 
--- sessions, tmux prefix s. cmd+k (Change Session…) lists every session and starts on the
--- one you are in, so Return changes nothing. This picker leaves the current session out,
--- so Return takes the first other one, and with a single other session there is nothing
--- to pick: it goes there.
+-- sessions, tmux prefix s. Goes to the other session: straight there when there is only
+-- one, otherwise a picker over the others with the current session left out, so Return
+-- takes the first. (cmd+k's picker lists every session and starts on the current one.)
 rex.action{
   name  = "switch_session",
   title = "Switch to Other Session",
-  run   = function(ctx, args)
+  run   = function(ctx)
     local res, err = rex.call("session.list")
     if res == nil then error(err, 0) end
     local items = {}
@@ -35,11 +34,8 @@ rex.action{
       end
     end
     if #items == 0 then return end
-    local target = items[1].id
-    if #items > 1 then
-      target = rex.ui.pick{ title = "Switch session", items = items }
-      if target == nil then return end
-    end
+    local target = #items == 1 and items[1].id or rex.ui.pick{ title = "Switch session", items = items }
+    if target == nil then return end
     -- queue, not rex.client.perform: perform is not callable from an action in Rex
     -- 1.0.1-preview ("attempt to call a non-function object"). queue runs the client's own
     -- action once this one returns.
