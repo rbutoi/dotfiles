@@ -22,14 +22,15 @@ color = "active_tabs"
 
 # `palette` names a file in themes/, not a theme: Rex names imported themes "Imported Theme N"
 # whatever the file was called, so rex-settings finds the entry by its file and colours.
-# Ghostty's default colours, which the other terminals here use. The extended palette is Rex's
-# option to derive colours 16-255 from the theme; off, programs get xterm's standard 256 colours.
+# Ghostty's default colours, which the other terminals here use. The extended palette derives
+# colours 16-255 from the theme, as Ghostty does, so programs draw the same 256 colours here as
+# in the other terminals.
 [themes.dark]
 palette = "ghostty-default.conf"
-extended_palette = false
+extended_palette = true
 
 # Not shown while the scheme is pinned dark; set so a later switch to auto starts from Rex's
 # built-in light theme. A value that is not a .conf file is passed through as a theme name.
 [themes.light]
 palette = "merino-light"
-extended_palette = false
+extended_palette = true
