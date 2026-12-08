@@ -97,8 +97,8 @@ runs inside it).
   kitty binds `cmd+=` and `cmd+-` only (no reset). Ghostty's are its own defaults, not set
   here. Zellij and tmux have none: a multiplexer inside a terminal uses the terminal's.
 - **Per-display text size**: macOS has no per-display font setting and Rex exposes no display
-  information, so `.config/rex/display-font` reads the display from macOS and sets Rex's
-  default size from `.config/rex/display-font.toml`. Rex starts it from `init.lua` and it ends
+  information, so `.config/rex/scripts/display-font` reads the display from macOS and sets Rex's
+  default size from `.config/rex/scripts/display-font.toml`. Rex starts it from `init.lua` and it ends
   with Rex's server, so no launchd job is involved. It is Rex only by design.
 - **Sessions restored**: Rex through its resume rules (`claude` is a built-in rule), Zellij
   through its built-in resurrection, tmux through plugins. kitty only builds sessions from

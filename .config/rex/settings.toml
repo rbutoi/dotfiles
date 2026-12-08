@@ -1,0 +1,28 @@
+# Rex's app Settings, applied by `scripts/rex-settings apply` (see its header). A table path
+# plus key is the setting's action name without the `client.setting.` prefix:
+# [interface.appearance] style = ... runs client.setting.interface.appearance.style.
+# `rex -C <client> actions` lists them all, with the values each accepts.
+#
+# Only what is written here is applied; a setting left out keeps whatever the app has.
+# The cursor shader is not here on purpose: lowpower-cursor-shader.sh owns it.
+
+# The tab bar: classic materials plus the theme's colours give the active tab a solid fill
+# well apart from the inactive ones. The glass style blurs them into the bar.
+[interface.appearance]
+style = "classic"
+tint = true
+
+# Icons draw in colour only on the active tab, which is itself a second cue for the active one.
+[interface.tabs]
+color = "active_tabs"
+
+# `palette` names a file in themes/, not a theme: Rex names imported themes "Imported Theme N"
+# whatever the file was called, so rex-settings finds the entry by its file and colours.
+# The extended palette (colours 16-255) is off in dark mode, which also takes the tab bar's
+# surface shades from the theme itself, so the darker background below darkens the bar.
+[themes.dark]
+palette = "ghostty-dark.conf"
+extended_palette = false
+
+[themes.light]
+extended_palette = true
