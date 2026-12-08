@@ -18,13 +18,10 @@ rex.bind("ctrl+j>ctrl+l", "client.navigate.back")
 -- the session is a 1.0 one: a server left over from before the update does not offer it.
 rex.bind("ctrl+j>k", "client.tab.close")
 
--- sessions. One key moves to the next session in the sidebar, so with two sessions it
--- goes straight to the other one. cmd+k (Change Session…) still opens the picker.
-rex.bind("cmd+j", "session.next")
-
--- tmux prefix s. cmd+k lists every session and starts on the one you are in, so Return
--- changes nothing. This picker leaves the current session out, so Return takes the first
--- other one, and with a single other session there is nothing to pick: it goes there.
+-- sessions, tmux prefix s. cmd+k (Change Session…) lists every session and starts on the
+-- one you are in, so Return changes nothing. This picker leaves the current session out,
+-- so Return takes the first other one, and with a single other session there is nothing
+-- to pick: it goes there.
 rex.action{
   name  = "switch_session",
   title = "Switch to Other Session",
