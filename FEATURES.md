@@ -50,7 +50,8 @@ runs inside it).
 | `ctrl+shift+arrows` | resize pane | ✓ | ✓ | ✓ | ✓ | in |
 | `ctrl+shift+1`–`9` | move pane to tab N | ✓ | – | – | ~ | in |
 | `cmd+d` | reaches the program (push-to-talk) | ? | ? | ? | ? | ? |
-| `cmd+=` / `cmd+-` / `cmd+0` | text size, bigger / smaller / default | ✓ | ~ | in | in | ✓ |
+| `cmd+=` / `cmd+-` / `cmd+0` | text size of the whole terminal, bigger / smaller / default | ✓ | ~ | in | in | ✓ |
+| `cmd+alt+=` / `cmd+alt+-` / `cmd+alt+0` | text size of the focused pane only | ✓ | – | in | in | – |
 
 ## Copy mode: Emacs keys
 
@@ -87,7 +88,9 @@ runs inside it).
 - **`cmd+d`**: unbound in Rex (so it reaches the program) and in Ghostty, and unbound by
   default in kitty. Whether it actually arrives at Claude Code through each of Rex, tmux
   and Zellij needs the kitty keyboard protocol with Super passed through, and is untested.
-- **Text size, `cmd+=` / `cmd+-` / `cmd+0`**: Rex's shipped keys, which step the focused pane.
+- **Text size, `cmd+=` / `cmd+-` / `cmd+0`**: in Rex they step the default size every pane starts
+  from, so the whole terminal zooms at once, and `cmd+0` puts back the size mapped to the current
+  display (see below). The `cmd+alt` keys are Rex's own font actions, which act on the focused pane.
   kitty binds `cmd+=` and `cmd+-` only (no reset). Ghostty's are its own defaults, not set
   here. Zellij and tmux have none: a multiplexer inside a terminal uses the terminal's.
 - **Per-display text size**: macOS has no per-display font setting and Rex exposes no display

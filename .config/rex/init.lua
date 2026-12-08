@@ -42,21 +42,41 @@ rex.bind("ctrl+shift+down", "pane.resize", { amount = 4, direction = "down" })
 -- cmd+d (Split Right by default) reaches the program instead; see KEYS.md.
 rex.unbind("cmd+d")
 
--- text size: Rex's own cmd+= / cmd+- / cmd+0 step the focused pane, and stay as shipped.
--- Stepping every pane is not possible from here: the font actions ignore the pane they are
--- aimed at and always act on the focused one, so a loop over the panes steps that one pane
--- once per pane. The setting action that applies to all panes writes the default size in
--- Settings, so it would overwrite it. See display-font below for the per-display default.
+-- text size: cmd+= / cmd+- step the size every pane starts from, so the whole terminal
+-- zooms at once, one step per press (the setting action does not repeat while held). It
+-- writes the default in Settings, so cmd+0 puts that default back from display-font.toml,
+-- which is where the size per display is set. cmd+alt with the same keys uses Rex's own font
+-- actions, which step only the focused pane. A loop over the panes cannot do the whole
+-- terminal: those actions ignore the pane they are aimed at and always act on the focused one.
+local size = "client.setting.terminal.typography.size"
+-- display-font is a uv script. Rex's own environment has no uv on its PATH, so it runs through
+-- mise's uv shim by path, both here and where Rex starts it below.
+local home = os.getenv("HOME") or ""
+local function display_font(command)
+  return { home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/display-font", command }
+end
+rex.bind("cmd+=", size, { increase = 1 })
+rex.bind("cmd+shift+=", size, { increase = 1 }) -- the "+" spelling of cmd+=
+rex.bind("cmd+-", size, { decrease = 1 })
+rex.action{
+  name = "font_default",
+  title = "Reset Text Size to the Display's Default",
+  run = function()
+    local res, err = rex.exec(display_font("once"))
+    if err then error(err) end
+    if res.code ~= 0 then rex.log("warn", "font_default: " .. (res.stderr or "failed")) end
+  end,
+}
+rex.bind("cmd+0", "font_default")
+rex.bind("cmd+alt+=", "client.font.increase")
+rex.bind("cmd+alt+-", "client.font.decrease")
+rex.bind("cmd+alt+0", "client.font.reset")
 
 -- display-font sets the default size per display (display-font.toml), since Rex has no
 -- display information of its own. Rex starts it here, detached because Rex would stop it
 -- when the load ends, and it ends itself when the server's socket goes; a copy that is
--- already running makes a new one exit, so a reload leaves exactly one. A command started
--- at load has no uv on its PATH, so it runs through mise's uv shim by path.
-local home = os.getenv("HOME") or ""
-rex.exec.start({
-  home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/display-font", "run",
-}, { detach = true })
+-- already running makes a new one exit, so a reload leaves exactly one.
+rex.exec.start(display_font("run"), { detach = true })
 
 -- sessions: session.next cycles the sidebar, so with two it flips between them. prefix w
 -- (or cmd+k) opens the picker.
