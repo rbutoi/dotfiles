@@ -23,7 +23,6 @@ local keys = {
    {key = 'UpArrow',   mods = 'CTRL|SUPER',     action = act.AdjustPaneSize { 'Up',   5 },},
    {key = 'DownArrow', mods = 'CTRL|SUPER',     action = act.AdjustPaneSize { 'Down', 5 },},
 
-   -- copy mode, a la C-Space from tmux
    {key = 'Space',     mods = 'CTRL|SUPER',     action = act.ActivateCopyMode },
 }
 
