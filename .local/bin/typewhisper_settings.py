@@ -35,8 +35,10 @@ Limits worth knowing:
   `plan` lists those as "only in the app" so that `pull` can record the deletion.
 - Models, API keys and licence are not in the backup. Only the engine and model in settings.toml are.
 - The CLI talks to the app's local API server, so TypeWhisper must be running with Settings > Advanced >
-  API Server on. The CLI finds the API token itself, so none is stored here; keep the token requirement
-  on (`apiServerRequiresAuthentication`). When the server is off, `apply` still writes the `defaults`
+  API Server on. The server answers 401 without a token (only /v1/status is open), yet the CLI needs no
+  --api-token: the app writes api-discovery.json (mode 0600) beside its data in ~/Library/Application
+  Support/TypeWhisper, which the CLI presumably reads. No token is stored here. Keep the token
+  requirement on (`apiServerRequiresAuthentication`). When the server is off, `apply` still writes the `defaults`
   keys, which is how the switch gets set on a new machine; restart the app and run `apply` again.
 """
 
