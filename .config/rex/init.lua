@@ -96,6 +96,18 @@ rex.action{
 }
 rex.bind("cmd+0", "font_default")
 
+-- The app's Settings (interface style, tabs, themes) live in settings.toml; this applies them
+-- from the command palette. Not bound to a key: it is for a new machine or after the app's
+-- preferences were reset.
+rex.action{
+  name = "apply_settings",
+  title = "Apply Settings from settings.toml",
+  run = function()
+    local res, err = rex.exec(script("rex-settings", "apply"))
+    if err then error(err) end
+    if res.code ~= 0 then rex.log("warn", "apply_settings: " .. (res.stdout or "") .. (res.stderr or "failed")) end
+  end,
+}
 rex.bind("cmd+alt+=", "client.font.increase")
 rex.bind("cmd+alt+-", "client.font.decrease")
 rex.bind("cmd+alt+0", "client.font.reset")
