@@ -48,16 +48,16 @@ rex.unbind("cmd+d")
 -- which is where the size per display is set. cmd+alt with the same keys uses Rex's own font
 -- actions, which step only the focused pane. A loop over the panes cannot do the whole
 -- terminal: those actions ignore the pane they are aimed at and always act on the focused one.
-local size = "client.setting.terminal.typography.size"
+local size_setting = "client.setting.terminal.typography.size"
 -- display-font is a uv script. Rex's own environment has no uv on its PATH, so it runs through
 -- mise's uv shim by path, both here and where Rex starts it below.
 local home = os.getenv("HOME") or ""
 local function display_font(command)
   return { home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/display-font", command }
 end
-rex.bind("cmd+=", size, { increase = 1 })
-rex.bind("cmd+shift+=", size, { increase = 1 }) -- the "+" spelling of cmd+=
-rex.bind("cmd+-", size, { decrease = 1 })
+rex.bind("cmd+=", size_setting, { increase = 1 })
+rex.bind("cmd+shift+=", size_setting, { increase = 1 }) -- the "+" spelling of cmd+=
+rex.bind("cmd+-", size_setting, { decrease = 1 })
 rex.action{
   name = "font_default",
   title = "Reset Text Size to the Display's Default",
@@ -179,7 +179,7 @@ rex.action{
   name = "claude_resume",
   title = "Resume the Claude Session Printed in This Pane",
   run = function(ctx)
-    local script = (os.getenv("HOME") or "") .. "/.config/rex/scripts/claude-resume"
+    local script = home .. "/.config/rex/scripts/claude-resume"
     local res, err = rex.exec({ script, ctx.session_id, ctx.block_id })
     if err then error(err) end
     if res.code ~= 0 then
@@ -260,7 +260,7 @@ rex.unbind(cm .. "enter")
 
 -- Personal bindings (ccm's popup, search and next) live in rex_specific.lua, which
 -- the private dotfiles link in next to this file. It is optional.
-local config_home = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")
+local config_home = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
 local specific = config_home .. "/rex/rex_specific.lua"
 local f = io.open(specific, "r")
 if f then
