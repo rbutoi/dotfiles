@@ -42,55 +42,32 @@ rex.bind("ctrl+shift+down", "pane.resize", { amount = 4, direction = "down" })
 -- cmd+d (Split Right by default) reaches the program instead; see KEYS.md.
 rex.unbind("cmd+d")
 
--- text size: cmd+= / cmd+- / cmd+0 step every pane in the session; cmd+alt with the same
--- keys steps only the focused pane. Each pane is stepped on its own and the default in
--- Settings > Terminal > Typography is never written here, so cmd+0 returns to it (the
--- settings action writes it, and its reset goes to Rex's factory size). display-font sets
--- that default per display. A pane opened later starts
--- at the default, and panes in other sessions are not stepped.
-local function app_client_id(session_id)
-  local res, err = rex.call("session.list_clients", { session_id = session_id })
-  if not res then error(err) end
-  for _, client in ipairs(res.clients) do
-    if client.info.kind == "app" then return client.client_id end
-  end
-  error("no Rex app is attached to the session")
+-- text size: cmd+= / cmd+- step the size every pane starts from, so the whole terminal
+-- zooms at once, one step per press (the setting action does not repeat while held). It
+-- writes the default in Settings, so cmd+0 puts that default back from display-font.toml,
+-- which is where the size per display is set. cmd+alt with the same keys uses Rex's own font
+-- actions, which step only the focused pane. A loop over the panes cannot do the whole
+-- terminal: those actions ignore the pane they are aimed at and always act on the focused one.
+local size_setting = "client.setting.terminal.typography.size"
+-- display-font is a uv script. Rex's own environment has no uv on its PATH, so it runs through
+-- mise's uv shim by path, both here and where Rex starts it below.
+local home = os.getenv("HOME") or ""
+local function display_font(command)
+  return { home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/display-font", command }
 end
-
-local function font_all(action)
-  return function(ctx)
-    local view, verr = rex.session.view{ session_id = ctx.session_id }
-    if not view then error(verr) end
-    local client_id = app_client_id(ctx.session_id)
-    for _, win in ipairs(view.windows) do
-      for _, layer in ipairs(win.layers) do
-        for _, b in ipairs(layer.blocks) do
-          local _, perr = rex.call("client.perform", {
-            client_id = client_id,
-            action = action,
-            block_id = b.block_id,
-            session_id = ctx.session_id,
-          })
-          -- A pane that can't take the step, such as a reset at the default size, is
-          -- refused with "isn't available here right now". The error carries no code
-          -- when it reaches Lua, so the message is what is matched.
-          if perr and not tostring(perr):find("isn't available", 1, true) then error(perr) end
-        end
-      end
-    end
-  end
-end
-for _, step in ipairs{ "increase", "decrease", "reset" } do
-  rex.action{
-    name = "font_all_" .. step,
-    title = step:sub(1, 1):upper() .. step:sub(2) .. " Font Size in Every Pane",
-    run = font_all("client.font." .. step),
-  }
-end
-rex.bind("cmd+=", "font_all_increase")
-rex.bind("cmd+shift+=", "font_all_increase") -- the "+" spelling of cmd+=
-rex.bind("cmd+-", "font_all_decrease")
-rex.bind("cmd+0", "font_all_reset")
+rex.bind("cmd+=", size_setting, { increase = 1 })
+rex.bind("cmd+shift+=", size_setting, { increase = 1 }) -- the "+" spelling of cmd+=
+rex.bind("cmd+-", size_setting, { decrease = 1 })
+rex.action{
+  name = "font_default",
+  title = "Reset Text Size to the Display's Default",
+  run = function()
+    local res, err = rex.exec(display_font("once"))
+    if err then error(err) end
+    if res.code ~= 0 then rex.log("warn", "font_default: " .. (res.stderr or "failed")) end
+  end,
+}
+rex.bind("cmd+0", "font_default")
 rex.bind("cmd+alt+=", "client.font.increase")
 rex.bind("cmd+alt+-", "client.font.decrease")
 rex.bind("cmd+alt+0", "client.font.reset")
@@ -98,12 +75,8 @@ rex.bind("cmd+alt+0", "client.font.reset")
 -- display-font sets the default size per display (display-font.toml), since Rex has no
 -- display information of its own. Rex starts it here, detached because Rex would stop it
 -- when the load ends, and it ends itself when the server's socket goes; a copy that is
--- already running makes a new one exit, so a reload leaves exactly one. A command started
--- at load has no uv on its PATH, so it runs through mise's uv shim by path.
-local home = os.getenv("HOME") or ""
-rex.exec.start({
-  home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/display-font", "run",
-}, { detach = true })
+-- already running makes a new one exit, so a reload leaves exactly one.
+rex.exec.start(display_font("run"), { detach = true })
 
 -- sessions: session.next cycles the sidebar, so with two it flips between them. prefix w
 -- (or cmd+k) opens the picker.
@@ -206,7 +179,7 @@ rex.action{
   name = "claude_resume",
   title = "Resume the Claude Session Printed in This Pane",
   run = function(ctx)
-    local script = (os.getenv("HOME") or "") .. "/.config/rex/scripts/claude-resume"
+    local script = home .. "/.config/rex/scripts/claude-resume"
     local res, err = rex.exec({ script, ctx.session_id, ctx.block_id })
     if err then error(err) end
     if res.code ~= 0 then
@@ -287,7 +260,7 @@ rex.unbind(cm .. "enter")
 
 -- Personal bindings (ccm's popup, search and next) live in rex_specific.lua, which
 -- the private dotfiles link in next to this file. It is optional.
-local config_home = os.getenv("XDG_CONFIG_HOME") or ((os.getenv("HOME") or "") .. "/.config")
+local config_home = os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")
 local specific = config_home .. "/rex/rex_specific.lua"
 local f = io.open(specific, "r")
 if f then
