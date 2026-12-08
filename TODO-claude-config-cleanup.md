@@ -59,7 +59,7 @@ from before the move to Rex, and the owner asked for them to be reviewed, not re
       another session, so ask the owner whether the Zellij pieces are still wanted before
       removing them. The tmux `claude-resume` script is the same question.
 - [ ] `~/.local/bin` namespace, rest: tools typed only a few times with no callers
-      (`cpu_windows.py`, `git_fetch_status.py`, `rss_frequency.py`, `gh-stack-push-each`,
+      (`cpu_windows.py`, `rss_frequency.py`, `gh-stack-push-each`,
       `who-approved*`, `tim_visualizer.py`, `claude-timeline.py`, `mcp-park.py`, `scc-commits`),
       and the daemon links from other installers (`superfluid-noded`, `superfluid-workerd`,
       `superfluid-0.2.6`, `hc`, `herdr-core`, `herdr-app`, `new-api`, `loguserdata*`,
