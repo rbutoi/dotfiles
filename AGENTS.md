@@ -24,7 +24,8 @@ deleting* files needs a relink (`dotup`).
 Current daily driver is macOS with fish; a large part of the tree is dormant Linux-era
 config (see below).
 
-Read [PHILOSOPHY.md](PHILOSOPHY.md) before adopting, replacing or porting a tool.
+Read [PHILOSOPHY.md](PHILOSOPHY.md) before adopting, replacing or porting a tool. Terminal
+and multiplexer configs follow the shared bindings in [KEYS.md](KEYS.md); keep it in step.
 
 ## Commands
 
@@ -72,7 +73,7 @@ Everything else is checked by hand with the tools mise already installs:
 
 ## Live vs. dormant
 
-- **Active:** `.config/{fish,git,mise,emacs,zed,tmux,skhd,ghostty,gitu,opencode}`,
+- **Active:** `.config/{fish,git,mise,emacs,zed,tmux,rex,zellij,skhd,ghostty,gitu,opencode}`,
   `.local/bin/`, `Library/LaunchAgents/`, `.zshrc`, `.bashrc`.
 - **Dormant:** the Linux desktop stack — `sway`, `i3blocks`, `polybar`, `waybar`, `rofi`,
   `wofi`, `xmonad`, `dunst`/`mako`, `pacman*`, `.config/systemd/`, `.mail/`, and most of
