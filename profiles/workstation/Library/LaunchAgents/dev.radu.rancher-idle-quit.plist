@@ -11,7 +11,7 @@
 		<string>/Users/radu/.local/share/mise/installs/uv/latest/uv-aarch64-apple-darwin/uv</string>
 		<string>run</string>
 		<string>--script</string>
-		<string>/Users/radu/.local/bin/rancher-idle-quit.py</string>
+		<string>/Users/radu/.local/libexec/rancher-idle-quit.py</string>
 		<string>--idle-minutes</string>
 		<string>30</string>
 	</array>

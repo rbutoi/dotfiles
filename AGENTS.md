@@ -85,7 +85,9 @@ Everything else is checked by hand with the tools mise already installs:
 - **A helper whose only caller is one program's config lives beside that config**, not on
   `$PATH`, so it moves with the config it serves: `.config/tmux/scripts/` holds what
   `tmux.conf` binds (e.g. `claude-resume`, `prefix r`). Reference it by its full
-  `~/.config/...` path.
+  `~/.config/...` path. A launchd agent's program has no config dir of its own, so it goes in
+  `~/.local/libexec/` and the plist names it by full path. Both keep one-purpose names off `$PATH`,
+  which every shell and agent shares.
 - `tools/` holds the uv projects behind the `.local/bin` commands that outgrew one file, split into
   modules. It is in `.dotignore`, so nothing there reaches `$HOME`. The command in `.local/bin` is a
   launcher that resolves its own symlink back into this repo and runs `uv run --project tools/<name>`;
