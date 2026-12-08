@@ -14,8 +14,10 @@ Layout these helpers follow (config dir is ~/.config/rex):
     rex-settings          applies settings.toml and the theme files
     display-font[.toml]   text size per display; a loop Rex starts from init.lua
     claude-resume         bound by init.lua
-  lowpower-cursor-shader.sh   stays at the top: its LaunchAgent plist names this path
-A helper that needs a mapping keeps it in a .toml of the same name beside it.
+    lowpower-cursor-shader.sh   a POSIX sh watcher run by a LaunchAgent; its plist names this
+                          path, so after moving it run `lowpower-cursor-shader.sh install`
+A helper that needs a mapping keeps it in a .toml of the same name beside it. Shell helpers
+do not use this module and repeat its CLI lookup.
 """
 
 import os
