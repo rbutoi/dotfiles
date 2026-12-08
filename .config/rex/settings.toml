@@ -11,6 +11,9 @@
 [interface.appearance]
 style = "classic"
 tint = true
+# "auto" follows macOS: [themes.dark] in dark mode, [themes.light] in light mode. "dark" and
+# "light" pin the appearance and make the OS toggle do nothing.
+scheme = "auto"
 
 # Icons draw in colour only on the active tab, which is itself a second cue for the active one.
 [interface.tabs]
@@ -24,5 +27,8 @@ color = "active_tabs"
 palette = "ghostty-dark.conf"
 extended_palette = false
 
+# The light slot accepts only themes Rex classes as light: setting it to a dark one is refused
+# with "takes the name of a light theme". So light mode keeps Rex's built-in merino-light.
+# The extended palette is off here too, so the two modes differ only in their colours.
 [themes.light]
-extended_palette = true
+extended_palette = false
