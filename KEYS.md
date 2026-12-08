@@ -28,6 +28,7 @@ tools that don't follow the row.
 | `space`, `ctrl+space`, `[` | copy mode | kitty: opens the scrollback in Emacs |
 | `]`, `ctrl+]` | paste | Zellij: not bound; the terminal pastes |
 | `alt+1` / `alt+2` | even layout, side by side / stacked | Zellij: not bound yet |
+| `r` | type and run the last `claude --resume <id>` line from the pane's scrollback | Zellij, kitty: not bound |
 
 ## Without the prefix
 

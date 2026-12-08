@@ -137,6 +137,22 @@ both("space", "pane.copy_mode.enter")
 rex.bind("ctrl+j>[", "pane.copy_mode.enter")
 both("]", "pane.paste")
 
+-- prefix r: type and run the last `claude --resume <id>` line from the pane's scrollback
+-- (see scripts/claude-resume). Rex's Lua has no on-screen message call, so a miss is logged.
+rex.action{
+  name = "claude_resume",
+  title = "Resume the Claude Session Printed in This Pane",
+  run = function(ctx)
+    local script = (os.getenv("HOME") or "") .. "/.config/rex/scripts/claude-resume"
+    local res, err = rex.exec({ script, ctx.session_id, ctx.block_id })
+    if err then error(err) end
+    if res.code ~= 0 then
+      rex.log("warn", "claude_resume: " .. (res.stderr or "failed"))
+    end
+  end,
+}
+rex.bind("ctrl+j>r", "claude_resume")
+
 -- Copy mode uses Emacs keys, with no vi keys. The built-in key mode is named "copy";
 -- bindings written under any other name land in a mode nothing ever activates. Rex's
 -- config bindings stack over the client's shipped vi defaults, so those are blocked key
