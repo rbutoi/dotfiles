@@ -60,7 +60,7 @@ from before the move to Rex, and the owner asked for them to be reviewed, not re
       removing them. The tmux `claude-resume` script is the same question.
 - [ ] `~/.local/bin` namespace, rest: tools typed only a few times with no callers
       (`cpu_windows.py`, `rss_frequency.py`, `gh-stack-push-each`,
-      `who-approved*`, `tim_visualizer.py`, `claude-timeline.py`, `mcp-park.py`, `scc-commits`),
+      `who-approved*`, `tim_visualizer.py`, `claude-timeline.py`, `scc-commits`),
       and the daemon links from other installers (`superfluid-noded`, `superfluid-workerd`,
       `superfluid-0.2.6`, `hc`, `herdr-core`, `herdr-app`, `new-api`, `loguserdata*`,
       `cloud-tool.cmd`). Two installed binaries are launched by full path already and could move
