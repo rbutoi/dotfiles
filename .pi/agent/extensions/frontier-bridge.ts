@@ -1,5 +1,5 @@
-// Pi extension exposing read-only frontier CLI tools (`consult_frontier`, `review_diff`, `hybrid_stats`)
-// via ~/dev/infra/mcp/frontier_bridge.py so Pi shares the exact same bridge & usage log as OpenCode.
+// Pi extension exposing read-only frontier CLI tools (`consult_frontier`, `review_diff`)
+// via ~/dev/infra/mcp/frontier_bridge.py so Pi shares the exact same bridge as OpenCode.
 
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
@@ -61,21 +61,6 @@ export default function (pi: ExtensionAPI) {
     } as any,
     async execute(_id, params: any, _signal, _onUpdate, ctx) {
       return callBridge("review_diff", { ...params, cwd: params.cwd ?? ctx?.cwd }, ctx?.cwd);
-    },
-  });
-
-  pi.registerTool({
-    name: "hybrid_stats",
-    label: "Hybrid Token & Cache Stats",
-    description: "Summarize frontier CLI usage logs alongside live Mac Studio oMLX cache and throughput stats.",
-    parameters: {
-      type: "object",
-      properties: {
-        days: { type: "integer", description: "Lookback window in days (default: 7)." },
-      },
-    } as any,
-    async execute(_id, params: any) {
-      return callBridge("hybrid_stats", params ?? {});
     },
   });
 }
