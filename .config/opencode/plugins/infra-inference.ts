@@ -30,7 +30,8 @@ type Endpoint = {
 }
 
 const STAGGER_MS = 300
-const PROBE_TIMEOUT_MS = 3000
+// Zscaler routes home LAN traffic on the work laptop, so give LAN probes >=5s (matches pi).
+const PROBE_TIMEOUT_MS = 6000
 
 async function firstReachable(urls: string[], headers: Record<string, string>): Promise<string> {
   const losers = new AbortController()
