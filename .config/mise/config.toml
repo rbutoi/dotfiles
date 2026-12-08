@@ -81,6 +81,7 @@ tmux = "latest"
 ty = "latest"
 uv = "latest"
 yq = "latest"
+mosh = "latest"
 
 [hooks]
 # mise-man-sync: tools often ship man pages outside any manN/ dir, where man can't find them.
