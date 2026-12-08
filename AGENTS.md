@@ -94,6 +94,8 @@ Everything else is checked by hand with the tools mise already installs:
   it stays a `.py` file so the command keeps its name, and one with tab completion carries the
   `PYTHON_ARGCOMPLETE_OK` marker so fish completion still finds it. Check a project with
   `uv run ty check .` from its directory, and run its `tests/`, if it has them, with `uv run pytest`.
+  A Rust program that a launchd agent runs (`tools/rancher-ondemand`) lives here too, built with
+  `cargo build --release`; its plist names the binary under `target/` by full path.
 
 ## Conventions that matter
 

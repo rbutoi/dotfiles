@@ -4,23 +4,15 @@
 <dict>
 	<key>Label</key>
 	<string>dev.radu.rancher-ondemand</string>
-	<!-- launchd keeps this socket open for as long as the job is loaded, and starts the program only
-	     when a client connects, so it costs nothing while docker is unused. The program's
-	     docstring says what it does with the connection. System Python, not uv: uv's startup would
-	     add half a second to every connection. -->
+	<!-- launchd keeps the socket below open while the job is loaded and starts the program when
+	     the first client connects; the program then stays up and takes the socket from launchd.
+	     It is built from tools/rancher-ondemand with `cargo build --release`. launchd does not
+	     expand ~, hence the full paths. -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/bin/python3</string>
-		<string>/Users/radu/.local/libexec/rancher-ondemand.py</string>
+		<string>/Users/radu/dev/dotfiles/tools/rancher-ondemand/target/release/rancher-ondemand</string>
 	</array>
-	<!-- One process per connection, with the connection as stdin, stdout and stderr. -->
-	<key>inetdCompatibility</key>
-	<dict>
-		<key>Wait</key>
-		<false/>
-	</dict>
-	<!-- Next to the socket Rancher forwards from its VM, which is also where the program reaches
-	     the real daemon. 384 is 0600. -->
+	<!-- Beside the socket Rancher forwards from its VM. 384 is 0600. -->
 	<key>Sockets</key>
 	<dict>
 		<key>Listeners</key>
@@ -31,11 +23,5 @@
 			<integer>384</integer>
 		</dict>
 	</dict>
-	<!-- A connection that exits at once (a refused `docker version`) must not make launchd wait
-	     before it accepts the next one. -->
-	<key>ThrottleInterval</key>
-	<integer>1</integer>
-	<key>ProcessType</key>
-	<string>Interactive</string>
 </dict>
 </plist>
