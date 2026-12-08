@@ -22,6 +22,34 @@ rex.bind("ctrl+j>k", "client.tab.close")
 -- goes straight to the other one. cmd+k (Change Session…) still opens the picker.
 rex.bind("cmd+j", "session.next")
 
+-- tmux prefix s. cmd+k lists every session and starts on the one you are in, so Return
+-- changes nothing. This picker leaves the current session out, so Return takes the first
+-- other one, and with a single other session there is nothing to pick: it goes there.
+rex.action{
+  name  = "switch_session",
+  title = "Switch to Other Session",
+  run   = function(ctx, args)
+    local res, err = rex.call("session.list")
+    if res == nil then error(err, 0) end
+    local items = {}
+    for _, s in ipairs(res.sessions) do
+      if s.session_id ~= ctx.session_id then
+        items[#items + 1] = { id = s.session_id, title = s.label or s.session_id, icon = "terminal" }
+      end
+    end
+    if #items == 0 then return end
+    local target = items[1].id
+    if #items > 1 then
+      target = rex.ui.pick{ title = "Switch session", items = items }
+      if target == nil then return end
+    end
+    local _, perr = rex.client.perform{ action = "session.select", args = { session_id = target } }
+    if perr ~= nil then error(perr, 0) end
+  end,
+}
+rex.bind("ctrl+j>s", "switch_session")
+rex.bind("ctrl+j>ctrl+s", "switch_session")
+
 -- panes
 rex.bind("ctrl+j>f", "pane.focus_next")
 rex.bind("ctrl+j>b", "pane.focus_previous")
