@@ -15,13 +15,16 @@ import { Plugin, Provider, Model } from "@opencode/plugin"
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 
+type ModelSpec = { id: string; name: string; inputs: string[] }
+
 type Endpoint = {
   name: string
   urls: string[]
   keyFile: string | null
   context: number
   maxOutput: number
-  model: { id: string; name: string; inputs: string[] }
+  model: ModelSpec
+  models?: ModelSpec[]
   own?: boolean
   reasoningField?: string // the response field the server streams its reasoning in
 }
@@ -79,15 +82,13 @@ export default Plugin.define({
             settings: { baseURL, timeout: false, ...(apiKey ? { apiKey } : {}) },
             ...(ep.reasoningField ? { compatibility: { reasoningField: ep.reasoningField } } : {}),
           },
-          models: [
-            {
-              ...Model.Info.default(providerID, Model.ID.make(ep.model.name)),
-              modelID: ep.model.id,
-              name: ep.model.name,
-              capabilities: { tools: true, input: ep.model.inputs, output: ["text"] },
-              limit: { context: ep.context, output: ep.maxOutput },
-            },
-          ],
+          models: (ep.models?.length ? ep.models : [ep.model]).map((m) => ({
+            ...Model.Info.default(providerID, Model.ID.make(m.name)),
+            modelID: m.id,
+            name: m.name,
+            capabilities: { tools: true, input: m.inputs, output: ["text"] },
+            limit: { context: ep.context, output: ep.maxOutput },
+          })),
         })
       }
     })
