@@ -94,7 +94,7 @@ brew 'sdl3' # Low-level access to audio, keyboard, mouse, joystick, and graphics
 brew 'speedtest-cli' # Command-line interface for https://speedtest.net bandwidth tests
 brew 'starship' # Cross-shell prompt for astronauts
 brew 'swiftly' # Swift toolchain installer and manager
-brew 'tailscale' # Tailscale CLI and tailscaled, for the userspace daemon that sits beside a VPN
+brew 'tailscale' # Easiest, most secure way to use WireGuard and 2FA
 brew 'timg' # Terminal image and video viewer
 brew 'tlrc' # Official tldr client written in Rust
 brew 'tmux' # Terminal multiplexer
