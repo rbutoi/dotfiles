@@ -10,7 +10,9 @@
     "servers": {
       "frontier": {
         "type": "local",
-        "command": ["/Users/radu/dev/infra/mcp/frontier_bridge.py"]
+        "command": [
+          "/Users/radu/dev/infra/mcp/frontier_bridge.py"
+        ]
       }
     }
   },
