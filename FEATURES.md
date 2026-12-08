@@ -1,0 +1,102 @@
+# Features by terminal
+
+What each terminal here supports of the keys and capabilities the configs declare. The keys
+and what they do are in [KEYS.md](KEYS.md); this is the grid, one row per binding or
+capability and one column per terminal. Checked against the configs in this repo on
+2026-12-08.
+
+| Mark | Meaning |
+| --- | --- |
+| ✓ | bound or supported as the row says |
+| ~ | supported but differently; the note under the table says how |
+| – | not bound or not available |
+| ? | not tested; nobody has confirmed it either way |
+| in | none of the plain terminal's own: the multiplexer inside provides it |
+
+Columns: **Rex**, **kitty**, **Zellij** (the same bindings in `zellij terminal`, which is a
+terminal built around Zellij), **tmux**, **Ghostty** (a plain terminal, so a multiplexer
+runs inside it).
+
+## Prefix: ctrl+j
+
+| Key | Does | Rex | kitty | Zellij | tmux | Ghostty |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ctrl+j` | literal ctrl+j | ✓ | ✓ | ✓ | ✓ | in |
+| `c` | new tab, same directory | ✓ | ✓ | ✓ | ✓ | in |
+| `n` / `p` | next / previous tab | ✓ | ✓ | ✓ | ✓ | in |
+| `l` | last tab | ~ | ✓ | ✓ | ✓ | in |
+| `1`–`9` | go to tab N | ✓ | ✓ | ✓ | ✓ | in |
+| `,` | rename tab | ✓ | ✓ | ✓ | ✓ | in |
+| `k` | close tab | ✓ | ✓ | ✓ | ~ | in |
+| `f` / `b` | next / previous pane | ✓ | ✓ | ✓ | ✓ | in |
+| `L` | last pane | – | ✓ | ✓ | ✓ | in |
+| `\` | split right | ✓ | ✓ | ✓ | ✓ | in |
+| `-` / `_` | split down | ✓ | ✓ | ✓ | ~ | in |
+| `z` | zoom pane | ✓ | ✓ | ✓ | ✓ | in |
+| `x` | close pane | ✓ | ✓ | ✓ | ~ | in |
+| `"` | move pane to a new tab | ✓ | ✓ | ✓ | ✓ | in |
+| `s` | previous session, else next | ✓ | ✓ | ✓ | ✓ | in |
+| `w` | session picker | ✓ | ✓ | ✓ | ✓ | in |
+| `d` | detach | – | – | ✓ | ✓ | in |
+| `space` / `[` | copy mode | ✓ | ~ | ~ | ✓ | in |
+| `]` | paste | ✓ | ✓ | – | ✓ | in |
+| `alt+1` / `alt+2` | even layouts | ✓ | ✓ | – | ✓ | in |
+| `r` | type and run the last `claude --resume` line | ✓ | – | – | ✓ | in |
+
+## Without the prefix
+
+| Key | Does | Rex | kitty | Zellij | tmux | Ghostty |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ctrl+shift+arrows` | resize pane | ✓ | ✓ | ✓ | ✓ | in |
+| `ctrl+shift+1`–`9` | move pane to tab N | ✓ | – | – | ~ | in |
+| `cmd+d` | reaches the program (push-to-talk) | ? | ? | ? | ? | ? |
+| `cmd+=` / `cmd+-` / `cmd+0` | text size, bigger / smaller / default | ✓ | ~ | in | in | ✓ |
+
+## Copy mode: Emacs keys
+
+| Key | Does | Rex | kitty | Zellij | tmux |
+| --- | --- | --- | --- | --- | --- |
+| `ctrl+n` / `ctrl+p` | line down / up | ✓ | ~ | ✓ | ✓ |
+| `alt+f` / `alt+b` | word forward / back | ✓ | ~ | – | ✓ |
+| `ctrl+alt+f` / `ctrl+alt+b` | whole word | ✓ | ~ | – | ~ |
+| `ctrl+v` / `alt+v` | page down / up | ✓ | ~ | ✓ | ✓ |
+| `alt+<` / `alt+>` | top / bottom | ✓ | ~ | ✓ | ✓ |
+| `ctrl+s` / `ctrl+r` | search forward / back | ✓ | ~ | ✓ | ✓ |
+| `ctrl+space`, `alt+w` | mark, copy | ✓ | ~ | – | ✓ |
+
+## Capabilities
+
+| Capability | Rex | kitty | Zellij | tmux | Ghostty |
+| --- | --- | --- | --- | --- | --- |
+| Text size of one pane (`cmd+alt+=` / `-` / `0`) | ✓ | – | – | – | – |
+| Text size per display (`display-font`) | ✓ | – | – | – | – |
+| Sessions restored after a restart | ✓ | ~ | ✓ | ✓ | in |
+| Resume Claude Code sessions after a restart | ✓ | – | ✓ | ✓ | in |
+
+## Notes on the marks
+
+- **Rex `l`**: goes back to the previous pane, in any tab, because Rex has no tab-only
+  "last" action.
+- **tmux `k`, `x`**: ask before closing. **`_`** also gives the new pane all the height.
+  **`ctrl+shift+1`–`9`**: moves the pane with the prefix and `shift+N` instead.
+- **kitty copy mode**: `space`, `[` open the scrollback in Emacs, so the copy-mode keys there
+  are Emacs's own, not bound by kitty.
+- **Zellij copy mode**: scroll mode only scrolls and searches. Selecting is by mouse, and `e`
+  opens the scrollback in the editor.
+- **tmux `ctrl+alt+f` / `ctrl+alt+b`**: jump to the matching bracket. The tmux copy-mode keys
+  are tmux's own Emacs table, not set in this repo.
+- **`cmd+d`**: unbound in Rex (so it reaches the program) and in Ghostty, and unbound by
+  default in kitty. Whether it actually arrives at Claude Code through each of Rex, tmux
+  and Zellij needs the kitty keyboard protocol with Super passed through, and is untested.
+- **Text size, `cmd+=` / `cmd+-` / `cmd+0`**: Rex steps every pane in the session. kitty binds
+  `cmd+=` and `cmd+-` only (no reset). Ghostty's are its own defaults, not set here. Zellij and
+  tmux have none: a multiplexer inside a terminal uses the terminal's.
+- **Per-display text size**: macOS has no per-display font setting and Rex exposes no display
+  information, so `.config/rex/display-font` reads the display from macOS and sets Rex's
+  default size from `.config/rex/display-font.toml`. Rex starts it from `init.lua` and it ends
+  with Rex's server, so no launchd job is involved. It is Rex only by design.
+- **Sessions restored**: Rex through its resume rules (`claude` is a built-in rule), Zellij
+  through its built-in resurrection, tmux through plugins, which also restore the Claude
+  command. kitty only builds sessions from session files.
+- **Zellij `ctrl+shift+arrows` and `L`**: bound in the config, but not exercised in a
+  running Zellij.
