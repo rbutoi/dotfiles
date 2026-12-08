@@ -1,0 +1,17 @@
+# TypeWhisper settings applied by `typewhisper_settings.py apply`.
+#
+# The `[defaults]` part moves to Nix with the rest of the dotfiles; see .local/bin/typewhisper_settings.py.
+# The rest of the app's settings (dictionary, hotkeys, workflows, ...) are in backup.json, in the private
+# repo because the dictionary can hold names and work vocabulary.
+
+# Loaded with `typewhisper models load`. The app's own backup does not carry the selected engine.
+[engine]
+id = "cohere-transcribe"
+model = "cohere-transcribe-2-q5_k"
+
+# Keys the backup does not carry, written with `defaults write`. Only bool, int, float and string.
+[defaults."com.typewhisper.mac"]
+# The CLI and local tools talk to this server. Keep the token requirement on: any local process could
+# otherwise drive the dictation engine.
+apiServerEnabled = true
+apiServerRequiresAuthentication = true
