@@ -1,8 +1,10 @@
 # -*- mode: conf-unix -*-
 
 cmd + ctrl - return : open -a Ghostty
-cmd + ctrl - e      : open /Applications/Emacs.app
-cmd + ctrl - i      : open "/Applications/Google Chrome.app"
+
+# Dropped because skhd consumes the key before the focused app sees it:
+#   cmd + ctrl - e : open /Applications/Emacs.app             (shadows Finder > Eject)
+#   cmd + ctrl - i : open "/Applications/Google Chrome.app"   (shadows Rex > Insert Path, Finder > Get Summary Info)
 
 f14         : osascript -e "set volume output volume ((output volume of (get volume settings)) - 5)"
 f15         : osascript -e "set volume output volume ((output volume of (get volume settings)) + 5)"
