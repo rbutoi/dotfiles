@@ -40,14 +40,12 @@ USAGE
   display-font run         the loop init.lua starts
 
 ENVIRONMENT
-  REX_BIN             the rex CLI (default: `rex` on PATH, else the app's own copy)
+  REX_BIN             the rex CLI (default: `rex` on PATH, else the app's own copy; see rexlib.py)
   REX_DISPLAY_FONT    the mapping file
 """
 
 import fcntl
 import os
-import shutil
-import subprocess
 import sys
 import time
 import tomllib
@@ -56,19 +54,11 @@ from pathlib import Path
 import Quartz
 from AppKit import NSScreen
 
+import rexlib
+
 POLL = 2
-HOME = Path.home()
 HERE = Path(__file__).resolve().parent
 MAPPING = Path(os.environ.get("REX_DISPLAY_FONT", HERE / "display-font.toml"))
-SOCKET = HOME / "Library/Application Support/rex/server.sock"
-APP_REX = HOME / (
-    "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current"
-    "/Rex Server.app/Contents/MacOS/rex"
-)
-
-
-def rex_bin() -> str:
-    return os.environ.get("REX_BIN") or shutil.which("rex") or str(APP_REX)
 
 
 def rex_display() -> str | None:
@@ -105,13 +95,7 @@ def sizes() -> dict[str, float]:
 
 
 def apply(size: float) -> bool:
-    # --autostart=false so this never starts a Rex server by itself.
-    done = subprocess.run(
-        [rex_bin(), "--autostart=false", "do",
-         "client.setting.terminal.typography.size", f"value={size}"],
-        capture_output=True,
-    )
-    return done.returncode == 0
+    return rexlib.rex_do("client.setting.terminal.typography.size", value=size)[0]
 
 
 def reconcile() -> str:
@@ -131,7 +115,7 @@ def run() -> None:
     except BlockingIOError:
         return
     last: tuple[str | None, float] | None = None
-    while SOCKET.exists():
+    while rexlib.server_up():
         state = (rex_display(), MAPPING.stat().st_mtime)
         if state != last:
             print(reconcile(), flush=True)

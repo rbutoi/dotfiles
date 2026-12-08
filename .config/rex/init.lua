@@ -74,12 +74,14 @@ rex.unbind("cmd+d")
 -- actions, which step only the focused pane. A loop over the panes cannot do the whole
 -- terminal: those actions ignore the pane they are aimed at and always act on the focused one.
 local size_setting = "client.setting.terminal.typography.size"
--- display-font is a uv script. Rex's own environment has no uv on its PATH, so it runs through
--- mise's uv shim by path, both here and where Rex starts it below.
+-- The helpers in scripts/ are uv scripts (see scripts/rexlib.py for the layout). Rex's own
+-- environment has no uv on its PATH, so they run through mise's uv shim by path, both here and
+-- where Rex starts display-font below.
 local home = os.getenv("HOME") or ""
-local function display_font(command)
-  return { home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/display-font", command }
+local function script(name, command)
+  return { home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/scripts/" .. name, command }
 end
+local function display_font(command) return script("display-font", command) end
 rex.bind("cmd+=", size_setting, { increase = 1 })
 rex.bind("cmd+shift+=", size_setting, { increase = 1 }) -- the "+" spelling of cmd+=
 rex.bind("cmd+-", size_setting, { decrease = 1 })
@@ -93,6 +95,7 @@ rex.action{
   end,
 }
 rex.bind("cmd+0", "font_default")
+
 rex.bind("cmd+alt+=", "client.font.increase")
 rex.bind("cmd+alt+-", "client.font.decrease")
 rex.bind("cmd+alt+0", "client.font.reset")
