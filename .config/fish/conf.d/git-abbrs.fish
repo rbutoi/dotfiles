@@ -2,10 +2,9 @@
 #
 # The git names are the ones jhillyerd/plugin-git uses (which follow oh-my-zsh's git plugin), so
 # `gsw` or `gds` mean the same thing in any write-up or on any other machine. The plugin itself
-# defines ~190 abbrs, including `g` -> git (this config has `alias g rg`) and a few
-# unobvious ones (`gl` is pull, `gcount` is shortlog). Only the commands that show up in shell
-# history are taken, with the plugin's expansions, minus its opinionated flags (it makes `gb`
-# `git branch -vv` and `gc` `git commit -v`; here `gb` is plain `git branch`).
+# defines ~190 abbrs, including a few unobvious ones (`gl` is pull, `gcount` is shortlog). Only the
+# commands that show up in shell history are taken, with the plugin's expansions, minus its
+# opinionated flags (it makes `gb` `git branch -vv`; here `gb` is plain `git branch`).
 # To grow into more of the set, copy rows from the plugin's README table, which lists them all.
 #
 # These are abbrs, not aliases: fish expands them on space/enter, so the real command is
@@ -13,6 +12,9 @@
 #
 # Left out on purpose: `git checkout` (use `gsw`/`gswc`; `switch` is what history shows), and jj,
 # which has its own UX and no abbrs here.
+
+# the command itself (`g` was once an alias for rg; search with `rg`, which is two letters already)
+abbr -a g git
 
 # add
 abbr -a ga git add
