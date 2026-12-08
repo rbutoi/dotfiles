@@ -13,6 +13,11 @@ is configured to fit those habits, not the other way round, so its config starts
 porting the prefix bindings. That is what keeps a move between terminals or window
 managers cheap.
 
+Configs share one vocabulary: prefix, tab, pane, session, copy mode, resurrection. A
+config's comments describe what a binding or setting does in those terms, and never by
+reference to the tool it replaced, so each file reads on its own and nothing goes stale
+when the old tool is gone.
+
 ## Prefer open source with independent governance
 
 Pick tools that are open source and that no single company or person controls. A good
