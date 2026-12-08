@@ -138,6 +138,7 @@ cask 'fork' # GIT client
 cask 'ghostty@tip' # Terminal emulator that uses platform-native UI and GPU acceleration
 cask 'google-chrome' # Web browser
 cask 'google-drive' # Client for the Google Drive storage service
+cask 'handy' # Offline speech-to-text dictation app; runs Cohere Transcribe 2 Nano
 cask 'iina' # Free and open-source media player
 cask 'istat-menus' # System monitoring app
 cask 'kitty' # GPU-based terminal emulator
