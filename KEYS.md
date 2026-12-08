@@ -2,7 +2,7 @@
 
 The bindings every multiplexer here follows, by hand (see
 [PHILOSOPHY.md](PHILOSOPHY.md) for why they are not generated). "Differs" names only the
-tools that don't follow the row.
+tools that don't follow the row; [FEATURES.md](FEATURES.md) is the same, one column per terminal.
 
 ## Prefix: ctrl+j
 
