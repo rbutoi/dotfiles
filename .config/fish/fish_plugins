@@ -6,3 +6,5 @@ icezyclon/zoxide.fish
 pure-fish/pure
 acomagu/fish-async-prompt
 edc/bass
+jhillyerd/plugin-git
+gazorby/fish-abbreviation-tips
