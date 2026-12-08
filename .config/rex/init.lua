@@ -43,8 +43,10 @@ rex.action{
       target = rex.ui.pick{ title = "Switch session", items = items }
       if target == nil then return end
     end
-    local _, perr = rex.client.perform{ action = "session.select", args = { session_id = target } }
-    if perr ~= nil then error(perr, 0) end
+    -- queue, not rex.client.perform: perform is not callable from an action in Rex
+    -- 1.0.1-preview ("attempt to call a non-function object"). queue runs the client's own
+    -- action once this one returns.
+    rex.client.queue("session.select", { session_id = target })
   end,
 }
 rex.bind("ctrl+j>s", "switch_session")
