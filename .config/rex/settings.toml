@@ -11,9 +11,10 @@
 [interface.appearance]
 style = "classic"
 tint = true
-# "auto" follows macOS: [themes.dark] in dark mode, [themes.light] in light mode. "dark" and
-# "light" pin the appearance and make the OS toggle do nothing.
-scheme = "auto"
+# Pinned dark. "auto" would follow macOS, but Rex's light slot accepts only themes it classes as
+# light (about 50% perceived brightness or more), so a dark terminal cannot survive the OS
+# switching to light mode: the choice is a white or mid-gray terminal.
+scheme = "dark"
 
 # Icons draw in colour only on the active tab, which is itself a second cue for the active one.
 [interface.tabs]
@@ -21,14 +22,14 @@ color = "active_tabs"
 
 # `palette` names a file in themes/, not a theme: Rex names imported themes "Imported Theme N"
 # whatever the file was called, so rex-settings finds the entry by its file and colours.
-# The extended palette (colours 16-255) is off in dark mode, which also takes the tab bar's
-# surface shades from the theme itself, so the darker background below darkens the bar.
+# Ghostty's default colours, which the other terminals here use. The extended palette (colours
+# 16-255) is off, which also takes the tab bar's surface shades from the theme itself.
 [themes.dark]
-palette = "ghostty-dark.conf"
+palette = "ghostty-default.conf"
 extended_palette = false
 
-# The light slot accepts only themes Rex classes as light: setting it to a dark one is refused
-# with "takes the name of a light theme". So light mode keeps Rex's built-in merino-light.
-# The extended palette is off here too, so the two modes differ only in their colours.
+# Not shown while the scheme is pinned dark; set so a later switch to auto starts from Rex's
+# built-in light theme. A value that is not a .conf file is passed through as a theme name.
 [themes.light]
+palette = "merino-light"
 extended_palette = false

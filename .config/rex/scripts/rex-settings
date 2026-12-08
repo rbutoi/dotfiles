@@ -130,7 +130,7 @@ def actions(plan_only: bool) -> list[tuple[str, str, object]]:
         flat = flatten(tomllib.load(f))
     steps = []
     for path, value in flat:
-        if path.startswith("themes.") and path.endswith(".palette"):
+        if path.startswith("themes.") and path.endswith(".palette") and str(value).endswith(".conf"):
             sent = value if plan_only else ensure_theme(str(value))
             steps.append((f"client.setting.{path}", str(value), sent))
         else:
