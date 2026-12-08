@@ -39,6 +39,8 @@ rex.bind("ctrl+shift+left", "pane.resize", { amount = 4, direction = "left" })
 rex.bind("ctrl+shift+right", "pane.resize", { amount = 4, direction = "right" })
 rex.bind("ctrl+shift+up", "pane.resize", { amount = 4, direction = "up" })
 rex.bind("ctrl+shift+down", "pane.resize", { amount = 4, direction = "down" })
+-- cmd+d (Split Right by default) reaches the program instead; see KEYS.md.
+rex.unbind("cmd+d")
 
 -- sessions: session.next cycles the sidebar, so with two it flips between them. prefix w
 -- (or cmd+k) opens the picker.
