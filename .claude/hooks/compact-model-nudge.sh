@@ -14,15 +14,15 @@
 # alone. Stdout would be injected into the model's context instead, which we don't want. A hook
 # cannot open a picker or change the model itself, so this is only a reminder to run `/model`.
 #
-# Only Opus is matched, on purpose: the subscription has no access to Fable, so it is never the
-# model in use and has no pattern here.
+# Fable is matched next to Opus. The subscription can't use Fable today, so that pattern never
+# fires; it stays because it is harmless and covers the day access arrives.
 #
 # `model` can be absent from the input; then there is nothing to compare and the hook stays quiet.
 
 model=$(jq -r '.model // empty' | tr '[:upper:]' '[:lower:]')
 
 case "$model" in
-*opus*)
+*opus* | *fable*)
     printf 'Context was just compacted on %s. If what is left is smaller, mechanical follow-up, this is the moment to switch with /model (Sonnet).\n' "$model" >&2
     exit 2
     ;;
