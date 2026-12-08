@@ -18,6 +18,13 @@ rex.bind("ctrl+j>ctrl+l", "client.navigate.back")
 -- the session is a 1.0 one: a server left over from before the update does not offer it.
 rex.bind("ctrl+j>k", "client.tab.close")
 
+-- sessions, tmux prefix s. session.next cycles through the sidebar, so with two
+-- sessions it goes straight to the other one; pressing s again wraps back. cmd+k
+-- (Change Session…) opens the picker, which is the way to jump when there are many.
+rex.bind("ctrl+j>s", "session.next")
+-- doubled-ctrl variant repeats s, the way tabs and panes bind ctrl+n/ctrl+p, ctrl+f/ctrl+b.
+rex.bind("ctrl+j>ctrl+s", "session.next")
+
 -- panes
 rex.bind("ctrl+j>f", "pane.focus_next")
 rex.bind("ctrl+j>b", "pane.focus_previous")
