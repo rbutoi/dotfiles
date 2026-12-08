@@ -1,5 +1,37 @@
 {
-  "$schema": "https://opencode.ai/config.json"
+  "$schema": "https://opencode.ai/config.json",
   // Providers and the default model come from plugins/infra-inference.ts, which reads
   // ~/.config/infra/endpoints.json (`llmctl clients` generates it from ~/dev/infra/hosts/*.toml).
+  // Hybrid local/frontier setup: subagents below run on the Studio ($0 tokens) and escalate to
+  // frontier models through the MCP bridge in ~/dev/infra/mcp (tools surface as frontier_*).
+  // opencode 2.x reads servers from `mcp.servers`; a flat `mcp.<name>` entry is parsed to null.
+  "mcp": {
+    "timeout": { "execution": 300000 },
+    "servers": {
+      "frontier": {
+        "type": "local",
+        "command": ["/Users/radu/dev/infra/mcp/frontier_bridge.py"]
+      }
+    }
+  },
+  "agents": {
+    "explore": {
+      "mode": "subagent",
+      "model": "mac-studio/Qwen4-35B-A3B-oQ4e-mtp",
+      "description": "Fast free local repo scout on Mac Studio ($0 tokens).",
+      "system": "You are a read-only local codebase scout. Search files, trace call sites, and return concise file+line summaries without modifying files."
+    },
+    "review": {
+      "mode": "subagent",
+      "model": "mac-studio/Qwen3.8-27B-oQ4e-fp16-mtp",
+      "description": "Free second-opinion local reviewer on Mac Studio; escalate high-risk diffs to frontier_review_diff.",
+      "system": "Review diffs for bugs, regressions, and missing tests concisely. Only call frontier_review_diff if the change has subtle architectural or security risks."
+    },
+    "architect": {
+      "mode": "subagent",
+      "model": "mac-studio/Qwen4-35B-A3B-oQ4e-mtp",
+      "description": "Distills minimal relevant files/diff locally, then consults Gemini/Claude/Codex via frontier_consult_frontier.",
+      "system": "Gather only the minimal relevant file paths and git diff locally, then call frontier_consult_frontier with a crisp question. Never dump raw conversation history to frontier."
+    }
+  }
 }
