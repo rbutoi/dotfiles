@@ -5,12 +5,11 @@
 	<key>Label</key>
 	<string>dev.radu.rancher-ondemand</string>
 	<!-- launchd keeps the socket below open while the job is loaded and starts the program when
-	     the first client connects; the program then stays up and takes the socket from launchd.
-	     It is built from tools/rancher-ondemand with `cargo build --release`. launchd does not
-	     expand ~, hence the full paths. -->
+	     the first client connects; the program then stays up. The launcher builds
+	     tools/rancher-ondemand if needed. launchd does not expand ~, hence the full paths. -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/radu/dev/dotfiles/tools/rancher-ondemand/target/release/rancher-ondemand</string>
+		<string>/Users/radu/.local/libexec/rancher-ondemand</string>
 	</array>
 	<!-- Beside the socket Rancher forwards from its VM. 384 is 0600. -->
 	<key>Sockets</key>
@@ -23,5 +22,10 @@
 			<integer>384</integer>
 		</dict>
 	</dict>
+	<!-- A forwarder that waits on a docker client should wake as fast as one. -->
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/radu/Library/Logs/rancher-ondemand.log</string>
 </dict>
 </plist>

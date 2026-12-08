@@ -61,6 +61,7 @@ RD = Path.home() / ".rd"
 # The real socket, never `ondemand.sock`: asking whether Rancher is idle must not start it.
 DOCKER = [str(RD / "bin" / "docker"), "-H", f"unix://{RD}/docker.sock"]
 RDCTL = str(RD / "bin" / "rdctl")
+# Also in tools/rancher-ondemand/src/main.rs, with the socket path under RD: keep them in step.
 APP_PATTERN = r"Rancher Desktop\.app/Contents/MacOS/Rancher Desktop$"
 
 CLIENTS = {"docker", "docker-compose", "docker-buildx", "nerdctl"}
