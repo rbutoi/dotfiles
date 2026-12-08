@@ -147,6 +147,12 @@ into tracked files:** `.config/git/config` includes `~/.config/git/config.local`
 does `(load "early-init-work.el" :noerror)`. Follow that pattern for anything host- or
 employer-specific.
 
+**This repo is public, so keep the employer and its internal tooling out of it.** That covers commit
+messages, code comments, docs and file names, not only config values. State the neutral fact instead
+(say "`core.hooksPath` is set system-wide in `/etc/gitconfig`", and leave out who set it or what tool
+it belongs to). Before committing, scan the message and the diff for employer or work-tooling names.
+Detail that needs them goes in `private-dots`.
+
 **Two package managers, split by role:** mise (`.config/mise/config.toml`) owns CLI tool
 versions; the Homebrew `.config/brewfile/Brewfile` owns GUI apps and system packages. A
 tool referenced from fish config should be declared in one of them.
