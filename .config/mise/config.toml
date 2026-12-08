@@ -85,7 +85,7 @@ yq = "latest"
 [hooks]
 # mise-man-sync: tools often ship man pages outside any manN/ dir, where man can't find them.
 # mise-prewarm: run each new binary once, so its first-launch security scan (~2s) happens now.
-postinstall = "for s in mise-man-sync mise-prewarm; do if test -x $HOME/.local/bin/$s; then $HOME/.local/bin/$s; fi; done"
+postinstall = "for s in mise-man-sync mise-prewarm; do if test -x $HOME/.config/mise/scripts/$s; then $HOME/.config/mise/scripts/$s; fi; done"
 
 [settings]
 experimental = true

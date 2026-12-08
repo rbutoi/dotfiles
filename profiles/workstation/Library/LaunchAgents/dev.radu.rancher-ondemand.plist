@@ -11,7 +11,7 @@
 	<key>ProgramArguments</key>
 	<array>
 		<string>/usr/bin/python3</string>
-		<string>/Users/radu/.local/bin/rancher-ondemand.py</string>
+		<string>/Users/radu/.local/libexec/rancher-ondemand.py</string>
 	</array>
 	<!-- One process per connection, with the connection as stdin, stdout and stderr. -->
 	<key>inetdCompatibility</key>
