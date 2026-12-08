@@ -1,3 +1,5 @@
+[PHILOSOPHY.md](PHILOSOPHY.md) explains what these dotfiles are aiming for.
+
 ### Install
 
 Managed by [my fork of `dotfiler`](https://github.com/rbutoi/dotfiler),
