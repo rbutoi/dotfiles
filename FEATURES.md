@@ -111,3 +111,17 @@ runs inside it).
   full restart and `zellij attach` has not been run yet.
 - **Zellij `ctrl+shift+arrows` and `L`**: bound in the config, but not exercised in a
   running Zellij.
+
+## The exit if Rex goes away
+
+Zellij is the multiplexer and kitty the terminal to move to (PHILOSOPHY.md says why). Both have a
+working config here, so leaving takes an afternoon.
+
+- **Try Zellij:** `zellij attach -c <name>` inside any terminal, or `zellij terminal` for its built-in
+  one. Ctrl j is the prefix, and `config.kdl` ends with the bindings left out until they are missed.
+- **Terminal picks:** kitty is the everyday replacement (GPL, one long-time maintainer, active).
+  `zellij terminal` is new: no GUI tabs or splits, no quick terminal, and desktop notifications only
+  from Zellij.app, which Homebrew doesn't install. Alacritty lacks link previews and the quick
+  terminal, WezTerm has had no stable release since early 2024, and iTerm2 is heavier than needed.
+  Checked 2026-12-08.
+- **Still untested:** a full restart followed by `zellij attach`, and the two bindings listed above.
