@@ -25,8 +25,11 @@ link-previews = true
 #
 
 keybind = global:ctrl+grave_accent=toggle_quick_terminal
-# cmd+d (new_split:right by default) reaches the program instead; see KEYS.md.
-keybind = super+d=unbind
+# cmd+d (new_split:right by default) goes to the program instead; see KEYS.md. Unbinding it
+# is not enough: a terminal sends nothing for a cmd+letter chord unless the program has
+# switched on the kitty keyboard protocol, so push-to-talk never sees the key. Send the
+# kitty encoding of cmd+d by hand (CSI 100 ; 9 u: codepoint of "d", modifiers 1 + super 8).
+keybind = super+d=csi:100;9u
 
 
 # MacOS note:
