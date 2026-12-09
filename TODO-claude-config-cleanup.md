@@ -58,12 +58,10 @@ alone, because the updater recreates them.
       `~/.claude/projects/-Users-radu-dev-dotfiles/memory/`). Four `claude` processes still carry
       the flag it strips. Re-check with `ps -axo command | rg -- '--settings.*work-settings.json'`
       and remove the hook and its line in `.config/tmux/tmux.conf` once none do.
-- [ ] Leftovers from the earlier terminal setup. Nothing is running Zellij, but
-      `resurrect-resume.sh` and its SessionStart/SessionEnd registrations were added recently by
-      another session, so ask the owner whether the Zellij pieces are still wanted before
-      removing them. The tmux `claude-resume` script is the same question.
-- [ ] Scripts in `~/.local/libexec/` that nothing calls and the owner no longer runs: delete them
-      one at a time, after asking.
+- [ ] Scripts in `~/.local/libexec/` that nothing calls and the owner no longer runs. The owner
+      chose to leave them for now. To resolve: for each, search fish history
+      (`~/.local/share/fish/fish_history`) and `rg` the repos for callers, then delete the ones with
+      neither, one commit each.
 - [ ] Zero-history commands still in `~/.local/bin` but documented in `AGENTS.md`
       (`elpaca_update.py`, `emacs_bench.py`, `typewhisper_settings.py`, `update_cached_confs.fish`):
       ask the owner whether they are still used.
