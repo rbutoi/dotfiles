@@ -26,10 +26,14 @@ from before the move to Rex, and the owner asked for them to be reviewed, not re
       `.config/mise/scripts/` and the launchd agents' programs (two Rancher helpers, one wifi
       logger) to `~/.local/libexec/`, with their plists and the mise hook repointed and the agents
       reloaded.
-- [x] `agent`, `agent-host`, `gork` and `cursor-agent` links removed from `~/.local/bin`. They are
-      aliases of one binary and a CLI installer's link, none typed. `grok` stays. The Grok updater
-      made them on 2026-12-07, so it may recreate them: if they reappear, remove them again and
-      look for a setting that stops it.
+- [x] The rarely typed scripts of the owner's own (`cpu_windows.py`, `rss_frequency.py`,
+      `gh-stack-push-each`, `who-approved*`, `tim_visualizer.py`, `claude-timeline.py`,
+      `scc-commits`) moved from `~/.local/bin` to `~/.local/libexec/`. `git_fetch_status.py` and
+      `mcp-park.py` were deleted; both are in git history.
+
+Scope: cruft means the owner's own configuration. Links and binaries that an app's installer or
+updater puts in `~/.local/bin` (the Grok and Cursor CLIs, daemon links) are not cruft and are left
+alone, because the updater recreates them.
 
 ## Left to the owner
 
@@ -58,12 +62,9 @@ from before the move to Rex, and the owner asked for them to be reviewed, not re
       `resurrect-resume.sh` and its SessionStart/SessionEnd registrations were added recently by
       another session, so ask the owner whether the Zellij pieces are still wanted before
       removing them. The tmux `claude-resume` script is the same question.
-- [ ] `~/.local/bin` namespace, rest: tools typed only a few times with no callers
-      (`cpu_windows.py`, `rss_frequency.py`, `gh-stack-push-each`,
-      `who-approved*`, `tim_visualizer.py`, `claude-timeline.py`, `scc-commits`),
-      and the daemon links from other installers (`superfluid-noded`, `superfluid-workerd`,
-      `superfluid-0.2.6`, `hc`, `herdr-core`, `herdr-app`, `new-api`, `loguserdata*`,
-      `cloud-tool.cmd`). Two installed binaries are launched by full path already and could move
-      out: `claudeline` (a plugin's, which `settings.json` may not use) and the Datadog MCP CLI.
-      Ask the owner which to move before touching them.
+- [ ] Scripts in `~/.local/libexec/` that nothing calls and the owner no longer runs: delete them
+      one at a time, after asking.
+- [ ] Zero-history commands still in `~/.local/bin` but documented in `AGENTS.md`
+      (`elpaca_update.py`, `emacs_bench.py`, `typewhisper_settings.py`, `update_cached_confs.fish`):
+      ask the owner whether they are still used.
 - [ ] Anything else found along the way: add it here.
