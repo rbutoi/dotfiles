@@ -4,13 +4,15 @@
 <dict>
 	<key>Label</key>
 	<string>dev.radu.rancher-ondemand</string>
-	<!-- launchd keeps the socket below open while the job is loaded and starts the program when
-	     the first client connects; the program then stays up. The launcher builds
-	     tools/rancher-ondemand if needed. launchd does not expand ~, hence the full paths. -->
+	<!-- launchd keeps the socket below open while the job is loaded. The program starts at login,
+	     so its idle monitor also covers a Rancher opened by hand, and stays up. The launcher
+	     builds tools/rancher-ondemand if needed. launchd does not expand ~, hence the full paths. -->
 	<key>ProgramArguments</key>
 	<array>
 		<string>/Users/radu/.local/libexec/rancher-ondemand</string>
 	</array>
+	<key>RunAtLoad</key>
+	<true/>
 	<!-- Beside the socket Rancher forwards from its VM. 384 is 0600. -->
 	<key>Sockets</key>
 	<dict>

@@ -1,7 +1,7 @@
 //! Starts Rancher Desktop the moment something talks to docker, and forwards to it after.
 //!
 //! launchd owns the socket `~/.rd/ondemand.sock` (`dev.radu.rancher-ondemand`) and starts this
-//! program on the first connection; the program then stays up. `DOCKER_HOST` points at that
+//! program at login; it then stays up. `DOCKER_HOST` points at that
 //! socket (`.config/fish/conf.d/docker.fish`), so every docker client reaches it, including the
 //! ones that ignore `docker context` (act, testcontainers, editor plugins).
 //!
@@ -18,14 +18,16 @@
 //! the daemon in the VM is up, and a client that gets through then is dropped. A quit Rancher
 //! removes the socket, so the next connect fails and that client starts it.
 //!
-//! `rancher-idle-quit.py` quits Rancher and talks to the real socket, so its checks never start
-//! it. A tool that polls docker every few minutes brings Rancher back after each quit; the log
-//! (`~/Library/Logs/rancher-ondemand.log`, written by launchd) names the process behind every
-//! cold start.
+//! The same program quits Rancher again once nothing has used it for a while (see `idle`, and
+//! `--check` to run its checks once). A tool that polls docker every few minutes brings Rancher
+//! back after each quit; the log (`~/Library/Logs/rancher-ondemand.log`, written by launchd)
+//! names the process behind every cold start.
 //!
 //! About one connection in two thousand does not see the daemon's close until the client closes
 //! first. That is a property of the forwarded socket (a plain relay shows it too), and it only
 //! matters to a client that reads until EOF. Docker's clients frame responses by length.
+
+mod idle;
 
 use std::ffi::{c_char, c_int, c_long, c_void};
 use std::io::{self, Read, Write};
@@ -49,7 +51,6 @@ const PING_TIMEOUT: Duration = Duration::from_secs(3);
 /// Backs off when `accept` fails, such as at the descriptor limit, instead of spinning on it.
 const ACCEPT_RETRY: Duration = Duration::from_millis(50);
 const APP: &str = "Rancher Desktop";
-/// Also in `rancher-idle-quit.py`; the two must agree on what "Rancher is running" means.
 const APP_PATTERN: &str = r"Rancher Desktop\.app/Contents/MacOS/Rancher Desktop$";
 /// `<sys/un.h>` values, which Rust's std does not export.
 const SOL_LOCAL: c_int = 0;
@@ -87,10 +88,11 @@ unsafe extern "C" {
     fn localtime_r(time: *const i64, out: *mut Tm) -> *mut Tm;
 }
 
-/// The real daemon socket, which Rancher forwards from its VM. Also in `rancher-idle-quit.py`.
-static UPSTREAM: LazyLock<PathBuf> = LazyLock::new(|| {
-    PathBuf::from(std::env::var_os("HOME").expect("HOME is set")).join(".rd/docker.sock")
-});
+/// Rancher's directory: the daemon socket, and `bin/` with its docker and rdctl.
+static RD: LazyLock<PathBuf> =
+    LazyLock::new(|| PathBuf::from(std::env::var_os("HOME").expect("HOME is set")).join(".rd"));
+/// The real daemon socket, which Rancher forwards from its VM.
+static UPSTREAM: LazyLock<PathBuf> = LazyLock::new(|| RD.join("docker.sock"));
 
 /// Whether the daemon has answered a ping since the last failed connect.
 static READY: AtomicBool = AtomicBool::new(false);
@@ -162,6 +164,13 @@ fn peer_description(client: &UnixStream) -> String {
     format!("{pid} {}", cmd.unwrap_or_default())
 }
 
+fn app_running() -> bool {
+    Command::new("pgrep")
+        .args(["-f", APP_PATTERN])
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
 /// Blocks until the daemon answers, starting Rancher if it is not running.
 fn wait_for_daemon(client: &UnixStream) -> bool {
     let _starting = STARTING.lock().unwrap_or_else(|e| e.into_inner());
@@ -175,13 +184,10 @@ fn wait_for_daemon(client: &UnixStream) -> bool {
     let started = Instant::now();
     let mut next_launch = started;
     while started.elapsed() < START_TIMEOUT {
-        if Instant::now() >= next_launch {
-            let running = Command::new("pgrep").args(["-f", APP_PATTERN]).output();
-            if !running.is_ok_and(|o| o.status.success()) {
-                // -g: stay in the background, -j: hidden. Rancher also starts without a window.
-                let _ = Command::new("open").args(["-g", "-j", "-a", APP]).output();
-                next_launch = Instant::now() + RELAUNCH_AFTER;
-            }
+        if Instant::now() >= next_launch && !app_running() {
+            // -g: stay in the background, -j: hidden. Rancher also starts without a window.
+            let _ = Command::new("open").args(["-g", "-j", "-a", APP]).output();
+            next_launch = Instant::now() + RELAUNCH_AFTER;
         }
         thread::sleep(POLL);
         if ping() {
@@ -247,10 +253,18 @@ fn launchd_listener() -> UnixListener {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--check") {
+        idle::report();
+        return;
+    }
+    thread::spawn(idle::monitor);
     for conn in launchd_listener().incoming() {
         match conn {
             Ok(client) => {
-                thread::spawn(move || handle(client));
+                thread::spawn(move || {
+                    handle(client);
+                    idle::touch();
+                });
             }
             Err(e) => {
                 log(&format!("accept failed: {e}"));

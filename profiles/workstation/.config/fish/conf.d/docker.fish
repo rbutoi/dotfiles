@@ -1,7 +1,7 @@
 # Point every docker client at ~/.rd/ondemand.sock, a socket launchd keeps open that starts
 # Rancher Desktop on the first connection and forwards to the real daemon socket
-# (rancher-ondemand, and rancher-idle-quit.py for the quit half). A stopped Rancher then makes
-# `docker` wait for it to boot instead of failing with `no such file or directory`.
+# (rancher-ondemand, which also quits Rancher again once it has been idle). A stopped Rancher then
+# makes `docker` wait for it to boot instead of failing with `no such file or directory`.
 #
 # DOCKER_HOST outranks `docker context` for every client that inherits it, and a client that does
 # not (a process not started from fish) uses the context, which is the real socket and does not

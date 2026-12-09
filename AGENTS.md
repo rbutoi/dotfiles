@@ -98,8 +98,9 @@ Everything else is checked by hand with the tools mise already installs:
   `PYTHON_ARGCOMPLETE_OK` marker so fish completion still finds it. Check a project with
   `uv run ty check .` from its directory, and run its `tests/`, if it has them, with `uv run pytest`.
 - `tools/rancher-ondemand` is the one Rust program: the resident socket proxy behind a launchd
-  agent. Its plist runs `~/.local/libexec/rancher-ondemand`, a launcher that follows its own symlink
-  back here and builds the binary if it is missing or older than `src/`. Edits take effect when the
+  agent, which also quits Rancher Desktop once it has been idle (`~/.local/libexec/rancher-ondemand --check`
+  shows why it would not). Its plist runs `~/.local/libexec/rancher-ondemand`, a launcher that follows its own symlink
+  back here and builds the binary if it is out of date. Edits take effect when the
   agent restarts, not live: `launchctl kickstart -k gui/$(id -u)/dev.radu.rancher-ondemand`.
 
 ## Conventions that matter
