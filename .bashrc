@@ -18,7 +18,13 @@
 # longer exist (~/.config/path.sh, ~/.bashrc_specific{,_mac}). Port what's
 # still wanted to fish; don't re-source it here.
 
-# if not running interactively, do nothing
+# PATH for every bash, interactive or not. Claude Code's Bash tool sources this
+# file in a non-interactive shell, so the PATH setup must come before the
+# interactive guard below.
+# shellcheck source=.config/bash/env.bash
+. "$HOME/.config/bash/env.bash"
+
+# if not running interactively, do nothing more
 [ -z "$PS1" ] && return
 
 # history
@@ -27,10 +33,3 @@ HISTSIZE=1000000
 HISTFILESIZE=$HISTSIZE
 HISTCONTROL=ignoreboth
 shopt -s histappend
-
-# my own scripts. the rest of PATH is inherited — mise is activated by fish in
-# the parent process, never here.
-case ":$PATH:" in
-  *":$HOME/.local/bin:"*) ;;
-  *) PATH="$HOME/.local/bin:$PATH" ;;
-esac
