@@ -30,15 +30,30 @@ WHAT IT DOES
   runs end in the same state. Never call a setting action without `value`: it does not report
   the current value, it cycles to the next choice or toggles, which is a write (see rexlib.py).
 
+DRIFT
+  Nothing flows back from the app: a change made in the Settings window lands in the app's
+  preferences and nowhere in this repo. `drift` makes it visible. After every `apply` the
+  script saves the app's Workspace.* preferences as a baseline, and `drift` prints each key
+  that differs from it, so a GUI tweak shows up as old -> new. Keys the app never wrote are
+  "unset" (they sit at Rex's defaults), so a key first appearing is reported too. Preference
+  names are the app's own and do not match the action names (and units differ: an opacity of
+  80 is stored as 0.8), so a drifted key is put into settings.toml by hand.
+  The baseline is machine state, kept in $XDG_STATE_HOME/rex-settings/baseline.json and not in
+  the repo. Imported themes are compared by name, since their ids are random. Keys that change
+  on their own (the focused session, program activity) are left out.
+
 USAGE
-  rex-settings apply     import missing themes, then apply every setting
+  rex-settings apply     import missing themes, apply every setting, then save the baseline
   rex-settings plan      print what apply would run, touching nothing
+  rex-settings drift     list preferences that changed since the baseline (exit 1 if any)
+  rex-settings snapshot  accept the app's current preferences as the baseline
 
   It acts on the one Rex app that is connected; with several, set REX_CLIENT to a label.
   init.lua binds "Apply Settings" in the command palette.
 
 ENVIRONMENT
   REX_SETTINGS   the settings file (default: settings.toml in the config dir)
+  REX_SETTINGS_BASELINE   the baseline file
   REX_BIN        the rex CLI (see rexlib.py)
 """
 
@@ -57,6 +72,15 @@ CONFIG = Path(__file__).resolve().parent.parent
 SETTINGS = Path(os.environ.get("REX_SETTINGS", CONFIG / "settings.toml"))
 THEMES = CONFIG / "themes"
 PREFS = "com.superlogical.rex"
+BASELINE = Path(
+    os.environ.get(
+        "REX_SETTINGS_BASELINE",
+        Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+        / "rex-settings/baseline.json",
+    )
+)
+# Preferences the app rewrites by itself as you work, so they would always read as drift.
+VOLATILE = {"Workspace.lastFocusedSession", "Workspace.programActivitySeen"}
 
 
 def flatten(table: dict, prefix: str = "") -> list[tuple[str, object]]:
@@ -79,6 +103,44 @@ def custom_themes() -> list[dict]:
     if raw is None:
         return []
     return json.loads(raw) if isinstance(raw, (bytes, str)) else raw
+
+
+def prefs_snapshot() -> dict[str, object]:
+    """The app's Workspace.* preferences as plain JSON values, minus the volatile ones."""
+    exported = subprocess.run(
+        ["defaults", "export", PREFS, "-"], capture_output=True, check=True
+    ).stdout
+    prefs = plistlib.loads(exported)
+    snap: dict[str, object] = {}
+    for key, value in prefs.items():
+        if not key.startswith("Workspace.") or key in VOLATILE:
+            continue
+        if key == "Workspace.customThemes":
+            snap["Workspace.customThemes"] = sorted(t["name"] for t in custom_themes())
+        elif isinstance(value, (bool, int, float, str)):
+            snap[key] = value
+        # Other blobs (window state and the like) carry nothing a setting maps to.
+    return snap
+
+
+def save_baseline() -> None:
+    time.sleep(1)  # the preferences lag the settings that were just written by a moment
+    BASELINE.parent.mkdir(parents=True, exist_ok=True)
+    BASELINE.write_text(json.dumps(prefs_snapshot(), indent=2, sort_keys=True) + "\n")
+
+
+def drift() -> int:
+    if not BASELINE.exists():
+        print(f"no baseline at {BASELINE}: run `apply`, or `snapshot` to accept the current state")
+        return 1
+    old = json.loads(BASELINE.read_text())
+    new = prefs_snapshot()
+    changed = [k for k in sorted(set(old) | set(new)) if old.get(k, "<unset>") != new.get(k, "<unset>")]
+    for key in changed:
+        print(f"{key}: {old.get(key, '<unset>')} -> {new.get(key, '<unset>')}")
+    if not changed:
+        print("no drift: the app's preferences match the baseline")
+    return 1 if changed else 0
 
 
 def background_hex(theme: dict) -> str:
@@ -139,6 +201,12 @@ def actions(plan_only: bool) -> list[tuple[str, str, object]]:
 
 
 def main(command: str) -> int:
+    if command == "drift":
+        return drift()
+    if command == "snapshot":
+        save_baseline()
+        print(f"baseline saved to {BASELINE}")
+        return 0
     if command == "plan":
         for action, shown, _ in actions(plan_only=True):
             print(f"{action} value={shown}")
@@ -151,10 +219,12 @@ def main(command: str) -> int:
         ok, err = rexlib.rex_do(action, value=sent)
         print(f"{'ok  ' if ok else 'FAIL'} {action} = {shown}" + ("" if ok else f"  ({err})"))
         failed += not ok
+    if not failed:
+        save_baseline()
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("apply", "plan"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("apply", "plan", "drift", "snapshot"):
         sys.exit(__doc__)
     sys.exit(main(sys.argv[1]))
