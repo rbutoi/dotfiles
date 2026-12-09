@@ -2,9 +2,8 @@
 #
 # zsh is NOT my shell — fish is (.config/fish/). This file exists only because
 # other things still spawn zsh interactively (a manual `zsh` in a terminal).
-# Claude Code's Bash tool runs /bin/zsh non-interactively, which sources
-# .zshenv but never this file — PATH additions meant for agent tooling belong
-# there, not here.
+# Non-interactive zsh sources .zshenv but never this file, so PATH additions
+# meant for tooling belong there, not here.
 #
 # So: deliberately boring. No plugin manager, no prompt framework, nothing that
 # hits the network or prints at startup, and above all no aliases or functions
