@@ -38,7 +38,7 @@ binding changes.
 | --- | --- |
 | `ctrl+shift+arrows` | resize pane |
 | `ctrl+shift+1`–`9` | move the pane to tab N |
-| `ctrl+~` | quick terminal: a terminal over any app, shown or hidden from anywhere (Rex's own global key) |
+| `` ctrl+` `` | quick terminal: a terminal over any app, shown or hidden from anywhere (Rex's own global key; the `~` key, without shift) |
 | `cmd+d` | reaches the program: Claude Code's push-to-talk, hold to dictate; it never sends, Enter does (`voice.autoSubmit` is false) |
 | `cmd+=` / `cmd+-` / `cmd+0` | text size of the whole terminal: bigger, smaller, back to the default |
 | `cmd+alt+=` / `cmd+alt+-` / `cmd+alt+0` | text size of the focused pane only |
