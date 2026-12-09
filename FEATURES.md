@@ -50,6 +50,7 @@ runs inside it).
 | --- | --- | --- | --- | --- | --- | --- |
 | `ctrl+shift+arrows` | resize pane | ✓ | ✓ | ✓ | ✓ | in |
 | `ctrl+shift+1`–`9` | move pane to tab N | ✓ | – | – | ~ | in |
+| `ctrl+~` | quick terminal over any app, from anywhere | ✓ | – | – | – | – |
 | `cmd+d` | reaches the program (push-to-talk) | ? | ? | ? | ? | ? |
 | `cmd+=` / `cmd+-` / `cmd+0` | text size of the whole terminal, bigger / smaller / default | ✓ | ~ | in | in | ✓ |
 | `cmd+alt+=` / `cmd+alt+-` / `cmd+alt+0` | text size of the focused pane only | ✓ | – | in | in | – |
