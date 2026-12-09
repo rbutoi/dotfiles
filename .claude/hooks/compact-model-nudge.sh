@@ -10,9 +10,10 @@
 # Why SessionStart and not PostCompact: only SessionStart's stdin JSON carries `model`, and
 # PostCompact discards `systemMessage`, so it has no way to speak to the user.
 #
-# Output goes to stderr with exit 2, the documented way for SessionStart to show text to the user
-# alone. Stdout would be injected into the model's context instead, which we don't want. A hook
-# cannot open a picker or change the model itself, so this is only a reminder to run `/model`.
+# Output is a `systemMessage` JSON object on stdout with exit 0: SessionStart shows that text to the
+# user alone. Plain stdout would be injected into the model's context instead, and the obvious
+# alternative, stderr with exit 2, does reach the user but is labelled "hook failed" in the UI.
+# A hook cannot open a picker or change the model itself, so this is only a reminder to run `/model`.
 #
 # `model` can be absent from the input; then there is nothing to compare and the hook stays quiet.
 
@@ -20,8 +21,7 @@ model=$(jq -r '.model // empty' | tr '[:upper:]' '[:lower:]')
 
 case "$model" in
 *opus* | *fable*)
-    printf 'Context was just compacted on %s. If what is left is smaller, mechanical follow-up, this is the moment to switch with /model (Sonnet).\n' "$model" >&2
-    exit 2
+    jq -nc --arg m "$model" '{systemMessage: "Context was just compacted on \($m). If what is left is smaller, mechanical follow-up, this is the moment to switch with /model (Sonnet)."}'
     ;;
 esac
 exit 0
