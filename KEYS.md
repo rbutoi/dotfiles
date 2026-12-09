@@ -24,7 +24,7 @@ binding changes.
 | `x` | close pane |
 | `m` | floating terminal: open one, then hide or restore it |
 | `"` | move the pane to a new tab |
-| `s`, `ctrl+s` | previous session, or the next one |
+| `s`, `ctrl+s` | previous session, or the next one (Rex steps over its quick terminal) |
 | `w` | session picker |
 | `d` | detach |
 | `space`, `ctrl+space`, `[` | copy mode |
