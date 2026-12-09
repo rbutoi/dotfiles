@@ -20,12 +20,12 @@ scheme = "dark"
 [interface.tabs]
 color = "active_tabs"
 
-# The focused pane gets a full-strength accent outline. Dimming the unfocused panes as well was
+# The focused pane gets an accent outline at 80% strength. Dimming the unfocused panes as well was
 # too dark, so their opacity stays at Rex's default.
 [interface.active_panes]
 active_border = true
 active_border_color = "accent"
-active_border_opacity = 1
+active_border_opacity = 0.8
 
 # `palette` names a file in themes/, not a theme: Rex names imported themes "Imported Theme N"
 # whatever the file was called, so rex-settings finds the entry by its file and colours.
