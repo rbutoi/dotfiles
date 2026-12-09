@@ -17,7 +17,7 @@ tracked here at `.config/dotfiler/config.toml`, so the configuration is self-hos
 plus `conf.d/*.toml` contributed by the private repo. This is why all three repos are
 ordinary repos in `~/dev` rather than living inside the tool's checkout.
 
-Nothing is built, compiled, or deployed, with one exception (`tools/rancher-ondemand`, below). **The repo _is_ the live config** — editing a
+Nothing is built, compiled, or deployed. **The repo _is_ the live config** — editing a
 tracked file takes effect immediately, with no install step. Only *adding, renaming, or
 deleting* files needs a relink (`dotup`).
 
@@ -71,7 +71,6 @@ Everything else is checked by hand with the tools mise already installs:
 | Python (`.local/bin/*`) | `ty check path` — they're PEP 723 `uv run --script` files, run them directly |
 | Python (`tools/*`) | `uv run ty check .` in the project directory |
 | Python (`.claude/hooks/worktree-hook/`) | standard library only and 3.9-compatible — a hook runs with whichever `python3` is first on PATH, which can be the system one; test with `bats tests/` |
-| Rust (`tools/rancher-ondemand`) | `cargo fmt --check` and `cargo clippy` in the project directory; no tests |
 | Emacs Lisp | no batch harness; reload in a running Emacs |
 
 ## Live vs. dormant
@@ -97,11 +96,13 @@ Everything else is checked by hand with the tools mise already installs:
   it stays a `.py` file so the command keeps its name, and one with tab completion carries the
   `PYTHON_ARGCOMPLETE_OK` marker so fish completion still finds it. Check a project with
   `uv run ty check .` from its directory, and run its `tests/`, if it has them, with `uv run pytest`.
-- `tools/rancher-ondemand` is the one Rust program: the resident socket proxy behind a launchd
-  agent, which also quits Rancher Desktop once it has been idle (`~/.local/libexec/rancher-ondemand --check`
-  shows why it would not). Its plist runs `~/.local/libexec/rancher-ondemand`, a launcher that follows its own symlink
-  back here and builds the binary if it is out of date. Edits take effect when the
-  agent restarts, not live: `launchctl kickstart -k gui/$(id -u)/dev.radu.rancher-ondemand`.
+- `dev.radu.rancher-ondemand` runs `~/.cargo/bin/rancher-ondemand`, the socket proxy that starts
+  Rancher Desktop on the first docker connection and quits it when idle. It lives in its own repo
+  ([rbutoi/rancher-ondemand](https://github.com/rbutoi/rancher-ondemand), checked out at
+  `~/dev/rancher-ondemand`) and is installed with `cargo install --git
+  https://github.com/rbutoi/rancher-ondemand`, so a new machine needs that once. After an update,
+  `launchctl kickstart -k gui/$(id -u)/dev.radu.rancher-ondemand`. `rancher-ondemand --check` shows
+  why Rancher would not be quit.
 
 ## Conventions that matter
 

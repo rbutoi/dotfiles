@@ -5,11 +5,12 @@
 	<key>Label</key>
 	<string>dev.radu.rancher-ondemand</string>
 	<!-- launchd keeps the socket below open while the job is loaded. The program starts at login,
-	     so its idle monitor also covers a Rancher opened by hand, and stays up. The launcher
-	     builds tools/rancher-ondemand if needed. launchd does not expand ~, hence the full paths. -->
+	     so its idle monitor also covers a Rancher opened by hand, and stays up. It is installed
+	     with `cargo install --git https://github.com/rbutoi/rancher-ondemand`. launchd does not
+	     expand ~, hence the full paths. -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>/Users/radu/.local/libexec/rancher-ondemand</string>
+		<string>/Users/radu/.cargo/bin/rancher-ondemand</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
