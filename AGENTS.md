@@ -53,6 +53,8 @@ slack_sections.py login <workspace>    # Slack sidebar sections and notification
 slack_sections.py plan|apply|pull      # apply shows a before -> after table and asks once; pull asks before rewriting the file
 
 typewhisper_settings.py plan|apply|pull   # TypeWhisper's engine, API-server prefs and settings backup (backup.json is in private-dots); a stopgap until app settings move to Nix
+
+rex-settings plan|apply|drift|snapshot   # Rex's app Settings from .config/rex/settings.toml; apply saves a baseline, drift lists preferences changed in the GUI since (scripts/ in .config/rex)
 ```
 
 `dot` is `~/dev/dotfiler/bin/dot`; the tests for it are `uv run --with pytest pytest`
@@ -85,7 +87,7 @@ Everything else is checked by hand with the tools mise already installs:
   `$PATH` via `~/bin`.
 - **A helper whose only caller is one program's config lives beside that config**, not on
   `$PATH`, so it moves with the config it serves: `.config/tmux/scripts/` holds what
-  `tmux.conf` binds (e.g. `claude-resume`, `prefix r`). Reference it by its full
+  `tmux.conf` binds (e.g. `claude-resume`, `prefix r`); `.config/rex/scripts/` is the same for Rex. Reference it by its full
   `~/.config/...` path. A launchd agent's program has no config dir of its own, so it goes in
   `~/.local/libexec/` and the plist names it by full path. Both keep one-purpose names off `$PATH`,
   which every shell and agent shares.

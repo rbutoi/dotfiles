@@ -27,8 +27,7 @@ active_border = true
 active_border_color = "accent"
 active_border_opacity = 80
 
-# `palette` names a file in themes/, not a theme: Rex names imported themes "Imported Theme N"
-# whatever the file was called, so rex-settings finds the entry by its file and colours.
+# A `palette` ending in .conf is a file in themes/, imported on apply (see rex-settings).
 # Ghostty's default colours, which the other terminals here use. The extended palette derives
 # colours 16-255 from the theme, as Ghostty does, so programs draw the same 256 colours here as
 # in the other terminals.
@@ -36,8 +35,7 @@ active_border_opacity = 80
 palette = "ghostty-default.conf"
 extended_palette = true
 
-# Not shown while the scheme is pinned dark; set so a later switch to auto starts from Rex's
-# built-in light theme. A value that is not a .conf file is passed through as a theme name.
+# Unused while the scheme is pinned dark; any other palette value is a built-in theme's name.
 [themes.light]
 palette = "merino-light"
 extended_palette = true
