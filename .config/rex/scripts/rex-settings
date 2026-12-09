@@ -26,9 +26,8 @@ WHAT IT DOES
   2. Settings: runs every other key in settings.toml as
      `client.setting.<table path>.<key>` with an explicit value.
 
-  Every setting is written with an explicit value, so applying is idempotent and any number of
-  runs end in the same state. Never call a setting action without `value`: it does not report
-  the current value, it cycles to the next choice or toggles, which is a write (see rexlib.py).
+  Every setting is written with an explicit value, so applying is idempotent. (A setting action
+  called without `value` is a write, not a read: see rexlib.rex_do.)
 
 DRIFT
   Nothing flows back from the app: a change made in the Settings window lands in the app's
@@ -39,8 +38,8 @@ DRIFT
   names are the app's own and do not match the action names (and units differ: an opacity of
   80 is stored as 0.8), so a drifted key is put into settings.toml by hand.
   The baseline is machine state, kept in $XDG_STATE_HOME/rex-settings/baseline.json and not in
-  the repo. Imported themes are compared by name, since their ids are random. Keys that change
-  on their own (the focused session, program activity) are left out.
+  the repo. Imported themes are compared by name, since their ids are random, and keys the app
+  or display-font rewrite on their own (IGNORED below) are left out.
 
 USAGE
   rex-settings apply     import missing themes, apply every setting, then save the baseline
@@ -49,7 +48,6 @@ USAGE
   rex-settings snapshot  accept the app's current preferences as the baseline
 
   It acts on the one Rex app that is connected; with several, set REX_CLIENT to a label.
-  init.lua binds "Apply Settings" in the command palette.
 
 ENVIRONMENT
   REX_SETTINGS   the settings file (default: settings.toml in the config dir)
@@ -59,8 +57,6 @@ ENVIRONMENT
 
 import json
 import os
-import plistlib
-import subprocess
 import sys
 import time
 import tomllib
@@ -71,7 +67,6 @@ import rexlib
 CONFIG = Path(__file__).resolve().parent.parent
 SETTINGS = Path(os.environ.get("REX_SETTINGS", CONFIG / "settings.toml"))
 THEMES = CONFIG / "themes"
-PREFS = "com.superlogical.rex"
 BASELINE = Path(
     os.environ.get(
         "REX_SETTINGS_BASELINE",
@@ -79,68 +74,68 @@ BASELINE = Path(
         / "rex-settings/baseline.json",
     )
 )
-# Preferences the app rewrites by itself as you work, so they would always read as drift.
-VOLATILE = {"Workspace.lastFocusedSession", "Workspace.programActivitySeen"}
+UNSET = "<unset>"
+# display-font rewrites the text size by itself whenever the window changes display, so it
+# would always read as drift.
+IGNORED = {"Workspace.terminalFontPointSize"}
 
 
-def flatten(table: dict, prefix: str = "") -> list[tuple[str, object]]:
-    out: list[tuple[str, object]] = []
+def flatten(table: dict, prefix: str = ""):
     for key, value in table.items():
         path = f"{prefix}.{key}" if prefix else key
         if isinstance(value, dict):
-            out += flatten(value, path)
+            yield from flatten(value, path)
         else:
-            out.append((path, value))
-    return out
+            yield path, value
 
 
-def custom_themes() -> list[dict]:
-    """The themes imported into the app, from its preferences (a JSON blob inside the plist)."""
-    exported = subprocess.run(
-        ["defaults", "export", PREFS, "-"], capture_output=True, check=True
-    ).stdout
-    raw = plistlib.loads(exported).get("Workspace.customThemes")
-    if raw is None:
-        return []
-    return json.loads(raw) if isinstance(raw, (bytes, str)) else raw
+def custom_themes(prefs: dict | None = None) -> list[dict]:
+    """The themes imported into the app: a JSON blob inside its preferences."""
+    raw = (prefs or rexlib.read_prefs()).get("Workspace.customThemes")
+    return json.loads(raw) if raw else []
 
 
 def prefs_snapshot() -> dict[str, object]:
-    """The app's Workspace.* preferences as plain JSON values, minus the volatile ones."""
-    exported = subprocess.run(
-        ["defaults", "export", PREFS, "-"], capture_output=True, check=True
-    ).stdout
-    prefs = plistlib.loads(exported)
-    snap: dict[str, object] = {}
-    for key, value in prefs.items():
-        if not key.startswith("Workspace.") or key in VOLATILE:
-            continue
-        if key == "Workspace.customThemes":
-            snap["Workspace.customThemes"] = sorted(t["name"] for t in custom_themes())
-        elif isinstance(value, (bool, int, float, str)):
-            snap[key] = value
-        # Other blobs (window state and the like) carry nothing a setting maps to.
+    """The app's Workspace.* preferences as plain JSON values. Blobs such as window state carry
+    nothing a setting maps to and are dropped, except the theme list, kept by name."""
+    prefs = rexlib.read_prefs()
+    snap: dict[str, object] = {
+        k: v
+        for k, v in prefs.items()
+        if k.startswith("Workspace.") and k not in IGNORED and isinstance(v, (bool, int, float, str))
+    }
+    snap["Workspace.customThemes"] = sorted(t["name"] for t in custom_themes(prefs))
     return snap
 
 
-def save_baseline() -> None:
-    time.sleep(1)  # the preferences lag the settings that were just written by a moment
+def settled_snapshot() -> dict[str, object]:
+    """The preferences once they stop changing: they lag the settings just written by a moment."""
+    snap = prefs_snapshot()
+    for _ in range(10):
+        time.sleep(0.3)
+        newer = prefs_snapshot()
+        if newer == snap:
+            break
+        snap = newer
+    return snap
+
+
+def save_baseline(snap: dict[str, object]) -> None:
     BASELINE.parent.mkdir(parents=True, exist_ok=True)
-    BASELINE.write_text(json.dumps(prefs_snapshot(), indent=2, sort_keys=True) + "\n")
+    BASELINE.write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n")
 
 
 def drift() -> int:
     if not BASELINE.exists():
         print(f"no baseline at {BASELINE}: run `apply`, or `snapshot` to accept the current state")
         return 1
-    old = json.loads(BASELINE.read_text())
-    new = prefs_snapshot()
-    changed = [k for k in sorted(set(old) | set(new)) if old.get(k, "<unset>") != new.get(k, "<unset>")]
+    old, new = json.loads(BASELINE.read_text()), prefs_snapshot()
+    changed = [k for k in sorted(old | new) if old.get(k, UNSET) != new.get(k, UNSET)]
     for key in changed:
-        print(f"{key}: {old.get(key, '<unset>')} -> {new.get(key, '<unset>')}")
+        print(f"{key}: {old.get(key, UNSET)} -> {new.get(key, UNSET)}")
     if not changed:
         print("no drift: the app's preferences match the baseline")
-    return 1 if changed else 0
+    return int(bool(changed))
 
 
 def background_hex(theme: dict) -> str:
@@ -156,72 +151,68 @@ def file_background(path: Path) -> str:
     raise SystemExit(f"{path}: no `background =` line")
 
 
-def find_theme(file: str) -> dict | None:
-    """The newest imported theme that came from themes/<file> and has its current background."""
-    want = file_background(THEMES / file)
-    matches = [
-        t
-        for t in custom_themes()
-        if t.get("source", {}).get("ghosttyFile", {}).get("fileName") == file
-        and background_hex(t) == want
-    ]
-    return max(matches, key=lambda t: t.get("createdAt", 0), default=None)
+def find_theme(file: str, background: str) -> dict | None:
+    """An imported theme that came from themes/<file> and has the file's current background."""
+    return next(
+        (
+            t
+            for t in custom_themes()
+            if t.get("source", {}).get("ghosttyFile", {}).get("fileName") == file
+            and background_hex(t) == background
+        ),
+        None,
+    )
 
 
 def ensure_theme(file: str) -> str:
     """The app's id for themes/<file>, importing the file first when it is not there."""
-    theme = find_theme(file)
-    if theme is None:
-        ok, err = rexlib.rex_do("client.theme.import", path=THEMES / file)
-        if not ok:
-            raise SystemExit(f"importing {file} failed: {err}")
-        for _ in range(10):  # the preferences lag the import by a moment
-            theme = find_theme(file)
-            if theme:
-                break
-            time.sleep(0.3)
-        else:
-            raise SystemExit(f"imported {file} but the app's preferences do not list it")
-        print(f"imported theme {file} as {theme['name']}")
-    return theme["id"]
+    background = file_background(THEMES / file)
+    if theme := find_theme(file, background):
+        return theme["id"]
+    ok, err = rexlib.rex_do("client.theme.import", path=THEMES / file)
+    if not ok:
+        raise SystemExit(f"importing {file} failed: {err}")
+    for _ in range(10):  # the preferences lag the import by a moment
+        time.sleep(0.3)
+        if theme := find_theme(file, background):
+            print(f"imported theme {file} as {theme['name']}")
+            return theme["id"]
+    raise SystemExit(f"imported {file} but the app's preferences do not list it")
 
 
-def actions(plan_only: bool) -> list[tuple[str, str, object]]:
-    """(action, shown value, value to send) for each setting; theme files become theme ids."""
+def actions() -> list[tuple[str, object]]:
+    """(action, value) for each setting in settings.toml."""
     with SETTINGS.open("rb") as f:
-        flat = flatten(tomllib.load(f))
-    steps = []
-    for path, value in flat:
-        if path.startswith("themes.") and path.endswith(".palette") and str(value).endswith(".conf"):
-            sent = value if plan_only else ensure_theme(str(value))
-            steps.append((f"client.setting.{path}", str(value), sent))
-        else:
-            steps.append((f"client.setting.{path}", str(value).lower(), value))
-    return steps
+        return [(f"client.setting.{path}", value) for path, value in flatten(tomllib.load(f))]
 
 
 def main(command: str) -> int:
     if command == "drift":
         return drift()
     if command == "snapshot":
-        save_baseline()
+        save_baseline(prefs_snapshot())
         print(f"baseline saved to {BASELINE}")
         return 0
     if command == "plan":
-        for action, shown, _ in actions(plan_only=True):
-            print(f"{action} value={shown}")
+        for action, value in actions():
+            print(f"{action} value={str(value).lower()}")
         return 0
     if not rexlib.server_up():
         print("Rex's server is not running", file=sys.stderr)
         return 1
-    failed = 0
-    for action, shown, sent in actions(plan_only=False):
-        ok, err = rexlib.rex_do(action, value=sent)
+    failed = []
+    for action, value in actions():
+        shown = str(value).lower()
+        # A palette given as a themes/ file is imported if needed and sent as the app's theme id.
+        if action.endswith(".palette") and isinstance(value, str) and value.endswith(".conf"):
+            value = ensure_theme(value)
+        ok, err = rexlib.rex_do(action, value=value)
         print(f"{'ok  ' if ok else 'FAIL'} {action} = {shown}" + ("" if ok else f"  ({err})"))
-        failed += not ok
+        if not ok:
+            failed.append(action)
     if not failed:
-        save_baseline()
-    return 1 if failed else 0
+        save_baseline(settled_snapshot())
+    return int(bool(failed))
 
 
 if __name__ == "__main__":

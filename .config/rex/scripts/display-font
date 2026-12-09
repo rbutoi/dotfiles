@@ -94,18 +94,14 @@ def sizes() -> dict[str, float]:
         return tomllib.load(f).get("sizes", {})
 
 
-def apply(size: float) -> bool:
-    return rexlib.rex_do("client.setting.terminal.typography.size", value=size)[0]
-
-
-def reconcile() -> str:
-    name = rex_display()
+def reconcile(name: str | None) -> str:
     if name is None:
         return "no Rex window on screen"
     size = sizes().get(name)
     if size is None:
         return f"{name}: no entry in {MAPPING.name}, size left alone"
-    return f"{name}: size {size}" + ("" if apply(size) else " (rex do failed)")
+    ok, _ = rexlib.rex_do("client.setting.terminal.typography.size", value=size)
+    return f"{name}: size {size}" + ("" if ok else " (rex do failed)")
 
 
 def run() -> None:
@@ -118,12 +114,12 @@ def run() -> None:
     while rexlib.server_up():
         state = (rex_display(), MAPPING.stat().st_mtime)
         if state != last:
-            print(reconcile(), flush=True)
+            print(reconcile(state[0]), flush=True)
             last = state
         time.sleep(POLL)
 
 
-COMMANDS = {"once": lambda: print(reconcile()), "run": run}
+COMMANDS = {"once": lambda: print(reconcile(rex_display())), "run": run}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:

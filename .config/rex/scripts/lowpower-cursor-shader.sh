@@ -69,7 +69,8 @@ PREF_DOMAIN=com.superlogical.rex
 PREF_KEY=Workspace.cursorShadersEnabled
 
 # The path the script was invoked by, not resolved, so a LaunchAgent keeps pointing at the
-# symlink in $HOME and survives the repo moving.
+# symlink in $HOME and survives the repo moving. The plist names that path, so after the
+# symlink itself moves, run `install` again.
 case $0 in
   /*) SELF=$0 ;;
   *) SELF=$PWD/$0 ;;

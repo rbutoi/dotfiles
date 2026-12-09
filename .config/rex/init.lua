@@ -74,40 +74,30 @@ rex.unbind("cmd+d")
 -- actions, which step only the focused pane. A loop over the panes cannot do the whole
 -- terminal: those actions ignore the pane they are aimed at and always act on the focused one.
 local size_setting = "client.setting.terminal.typography.size"
--- The helpers in scripts/ are uv scripts (see scripts/rexlib.py for the layout). Rex's own
--- environment has no uv on its PATH, so they run through mise's uv shim by path, both here and
--- where Rex starts display-font below.
+-- The helpers in scripts/ are uv scripts. Rex's own environment has no uv on its PATH, so
+-- they run through mise's uv shim by path, both here and where Rex starts display-font below.
 local home = os.getenv("HOME") or ""
-local function script(name, command)
-  return { home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/scripts/" .. name, command }
+local scripts = home .. "/.config/rex/scripts/"
+local function uv_script(name, command)
+  return { home .. "/.local/share/mise/shims/uv", "run", "--script", scripts .. name, command }
 end
-local function display_font(command) return script("display-font", command) end
+local function display_font(command) return uv_script("display-font", command) end
+-- Runs a helper to completion and logs what it printed if it failed.
+local function run_helper(label, argv)
+  local res, err = rex.exec(argv)
+  if err then error(err) end
+  if res.code ~= 0 then rex.log("warn", label .. ": " .. (res.stdout or "") .. (res.stderr or "failed")) end
+end
 rex.bind("cmd+=", size_setting, { increase = 1 })
 rex.bind("cmd+shift+=", size_setting, { increase = 1 }) -- the "+" spelling of cmd+=
 rex.bind("cmd+-", size_setting, { decrease = 1 })
 rex.action{
   name = "font_default",
   title = "Reset Text Size to the Display's Default",
-  run = function()
-    local res, err = rex.exec(display_font("once"))
-    if err then error(err) end
-    if res.code ~= 0 then rex.log("warn", "font_default: " .. (res.stderr or "failed")) end
-  end,
+  run = function() run_helper("font_default", display_font("once")) end,
 }
 rex.bind("cmd+0", "font_default")
 
--- The app's Settings (interface style, tabs, themes) live in settings.toml; this applies them
--- from the command palette. Not bound to a key: it is for a new machine or after the app's
--- preferences were reset.
-rex.action{
-  name = "apply_settings",
-  title = "Apply Settings from settings.toml",
-  run = function()
-    local res, err = rex.exec(script("rex-settings", "apply"))
-    if err then error(err) end
-    if res.code ~= 0 then rex.log("warn", "apply_settings: " .. (res.stdout or "") .. (res.stderr or "failed")) end
-  end,
-}
 rex.bind("cmd+alt+=", "client.font.increase")
 rex.bind("cmd+alt+-", "client.font.decrease")
 rex.bind("cmd+alt+0", "client.font.reset")
@@ -117,6 +107,15 @@ rex.bind("cmd+alt+0", "client.font.reset")
 -- when the load ends, and it ends itself when the server's socket goes; a copy that is
 -- already running makes a new one exit, so a reload leaves exactly one.
 rex.exec.start(display_font("run"), { detach = true })
+
+-- The app's Settings (interface style, tabs, themes) live in settings.toml; this applies them
+-- from the command palette. Not bound to a key: it is for a new machine or after the app's
+-- preferences were reset.
+rex.action{
+  name = "apply_settings",
+  title = "Apply Settings from settings.toml",
+  run = function() run_helper("apply_settings", uv_script("rex-settings", "apply")) end,
+}
 
 -- sessions: session.next cycles the sidebar, so with two it flips between them. prefix w
 -- (or cmd+k) opens the picker.
@@ -219,12 +218,7 @@ rex.action{
   name = "claude_resume",
   title = "Resume the Claude Session Printed in This Pane",
   run = function(ctx)
-    local script = home .. "/.config/rex/scripts/claude-resume"
-    local res, err = rex.exec({ script, ctx.session_id, ctx.block_id })
-    if err then error(err) end
-    if res.code ~= 0 then
-      rex.log("warn", "claude_resume: " .. (res.stderr or "failed"))
-    end
+    run_helper("claude_resume", { scripts .. "claude-resume", ctx.session_id, ctx.block_id })
   end,
 }
 rex.bind("ctrl+j>r", "claude_resume")

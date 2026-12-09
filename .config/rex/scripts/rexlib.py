@@ -1,38 +1,28 @@
-"""Shared by the Rex helper scripts beside it (display-font, rex-settings): the pieces each
-would otherwise copy, namely finding the `rex` CLI and telling the running app to do something.
+"""Shared by display-font and rex-settings: finding the rex CLI, running a client action, and
+reading the app's preferences. Standard library only, so any script can import it whatever its
+own header declares (Python puts a script's directory first on sys.path).
 
-Standard library only, so any script can import it whatever dependencies its own header
-declares. Python puts a script's directory first on sys.path, so `import rexlib` works from a
-sibling script without packaging.
-
-Layout these helpers follow (config dir is ~/.config/rex):
-  init.lua                what Rex reads: key bindings, actions, and which helpers it starts
-  settings.toml           the app's Settings, as data; applied by scripts/rex-settings
-  themes/                 colour files that rex-settings imports into the app
-  scripts/                helpers, each opening with a design docstring
-    rexlib.py             this module
-    rex-settings          applies settings.toml and the theme files
-    display-font[.toml]   text size per display; a loop Rex starts from init.lua
-    claude-resume         bound by init.lua
-    lowpower-cursor-shader.sh   a POSIX sh watcher run by a LaunchAgent; its plist names this
-                          path, so after moving it run `lowpower-cursor-shader.sh install`
 A helper that needs a mapping keeps it in a .toml of the same name beside it. Shell helpers
-do not use this module and repeat its CLI lookup.
+do not import this module and repeat its CLI lookup.
 """
 
 import os
+import plistlib
 import shutil
 import subprocess
+from functools import cache
 from pathlib import Path
 
 HOME = Path.home()
-SOCKET = HOME / "Library/Application Support/rex/server.sock"
+PREFS_DOMAIN = "com.superlogical.rex"
+SOCKET = Path(os.environ.get("REX_SOCKET") or HOME / "Library/Application Support/rex/server.sock")
 APP_REX = HOME / (
     "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current"
     "/Rex Server.app/Contents/MacOS/rex"
 )
 
 
+@cache
 def rex_bin() -> str:
     """The rex CLI: $REX_BIN, else `rex` on PATH, else the copy inside the app."""
     return os.environ.get("REX_BIN") or shutil.which("rex") or str(APP_REX)
@@ -56,3 +46,11 @@ def rex_do(action: str, **args: object) -> tuple[bool, str]:
         argv.append(f"{key}={text}")
     done = subprocess.run(argv, capture_output=True, text=True)
     return done.returncode == 0, done.stderr.strip()
+
+
+def read_prefs() -> dict:
+    """The app's preferences (macOS user defaults for its domain) as a dict."""
+    exported = subprocess.run(
+        ["defaults", "export", PREFS_DOMAIN, "-"], capture_output=True, check=True
+    ).stdout
+    return plistlib.loads(exported)
