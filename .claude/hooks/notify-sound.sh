@@ -11,5 +11,11 @@
 # Code raises it only when you aren't typing, no dialog is open and no background agent is still
 # running. A `Stop` hook would fire at every turn end regardless.
 #
+# Fallback only: `ccm` (registered on Stop, PermissionRequest and Elicitation) plays its own sounds
+# and knows more, such as skipping the sound while you are looking at the pane and re-pinging. Both
+# sounding at once is a double ding, so this script stays silent while ccm's daemon runs and plays
+# only where ccm is absent or down (a remote workspace, a crashed daemon).
+pgrep -qf 'ccm daemon' && exit 0
+
 # afplay blocks until the sound ends; detach it so the hook returns at once.
 afplay "/System/Library/Sounds/$1.aiff" >/dev/null 2>&1 &
