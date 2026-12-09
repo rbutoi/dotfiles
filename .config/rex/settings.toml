@@ -25,7 +25,7 @@ color = "active_tabs"
 [interface.active_panes]
 active_border = true
 active_border_color = "accent"
-active_border_opacity = 0.8
+active_border_opacity = 80
 
 # `palette` names a file in themes/, not a theme: Rex names imported themes "Imported Theme N"
 # whatever the file was called, so rex-settings finds the entry by its file and colours.
