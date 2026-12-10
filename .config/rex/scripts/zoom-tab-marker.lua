@@ -11,6 +11,10 @@
 -- A window renamed while zoomed gets the marker back on its new name, and a window whose zoom
 -- ends loses the marker, keeping the rest of the name.
 --
+-- Only zooms started by the zoom_pane_server action in init.lua (cmd+shift+enter) are known to show
+-- up here, because that action zooms on the server. ctrl+j z still calls the app's own pane.zoom, so
+-- it shows the marker only if the app reports that zoom to the server.
+--
 -- Labels that were already stale when this starts are cleared on the next layout change in their
 -- session, not at start: Lua has no call here that lists the sessions.
 --
@@ -27,23 +31,14 @@ local function sync(session_id)
   for _, window in ipairs(view.windows) do
     local zoomed = window.zoomed_block_id ~= nil or window.tiled_zoomed_block_id ~= nil
     local label = window.label or ""
-    local marked = label:sub(1, #zoom_marker) == zoom_marker
-    if zoomed and not marked then
-      rex.session.set_window_label{
-        session_id = session_id,
-        window_id = window.window_id,
-        label = zoom_marker .. label,
-      }
-    elseif marked and not zoomed then
-      rex.session.set_window_label{
-        session_id = session_id,
-        window_id = window.window_id,
-        label = label:sub(#zoom_marker + 1),
-      }
+    local base = label:sub(1, #zoom_marker) == zoom_marker and label:sub(#zoom_marker + 1) or label
+    local want = zoomed and (zoom_marker .. base) or base
+    if want ~= label then
+      rex.session.set_window_label{ session_id = session_id, window_id = window.window_id, label = want }
     end
   end
 end
 
-rex.on("session_view_changed", function(ctx, ev)
+rex.on("session_view_changed", function(ctx)
   sync(ctx.session_id)
 end)

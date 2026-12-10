@@ -47,10 +47,8 @@ rex.bind("ctrl+j>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>shift+-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>x", "pane.close")
 both("z", "pane.zoom")
--- cmd+shift+enter is the shipped Restore Pane shortcut (View > Pane), a zoom toggle. This action
--- zooms on the server (session.zoom_block) rather than in the app, so the zoom is visible to
--- scripts/zoom-tab-marker.lua, which puts the "[Z] " tab marker on the window while it is zoomed.
--- The marker is that script's job, not this action's: a zoom can also end by moving focus.
+-- cmd+shift+enter is the shipped Restore Pane shortcut (View > Pane), a zoom toggle. This action zooms on
+-- the server, where scripts/zoom-tab-marker.lua can see the zoom and mark the tab.
 rex.action{
   name = "zoom_pane_server",
   title = "Zoom Pane (Server)",
