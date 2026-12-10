@@ -29,35 +29,10 @@ and multiplexer configs follow the shared bindings in [KEYS.md](KEYS.md); keep i
 
 ## Commands
 
-```fish
-dotup                          # relink after add/rename/delete (dot update --skip-pull)
-dot update --dry -v            # preview; -v is needed to see already-linked. --dry never pulls
-dot update                     # git pull in every environment first, then relink; a repo with uncommitted edits is not pulled
-dot status                     # per-environment git status
-dot envs                       # resolved environments; --json for tooling
-dot prune --dry                # links we own that the envs no longer offer
-
-dot_adopt.py ~/.config/foo     # move an existing ~/ path into the repo, relink, stage
-dot_adopt.py -n ~/.config/foo  # dry run; --env private-dots for the private repo
-
-update_cached_confs.fish       # regenerate cached `brew shellenv` / `mise activate --shims` in fish conf.d
-
-elpaca_update.py               # update all Elpaca packages in a headless Emacs, then offer to restart the live one
-elpaca_update.py --restart now|never   # restart without asking / don't touch the running Emacs
-
-emacs_bench.py run [--restart] --label X   # time startup (and a real restart-emacs) in fresh instances; the live Emacs is left alone
-emacs_bench.py ab <worktree>/.config/emacs   # judge a change: this config vs another, interleaved run by run
-emacs_bench.py profile [--functions elpaca] [--restart]   # where startup (and shutdown) time goes
-
-git_authors.py [RANGE]        # per-author commits and lines for a range, default what the last pull brought in; `git pull` prints it after a big multi-author pull (thresholds: git_pull_summary_min_commits / _min_authors)
-
-slack_sections.py login <workspace>    # Slack sidebar sections and notification levels as TOML; configs in ~/.config/slack-sections (private-dots)
-slack_sections.py plan|apply|pull      # apply shows a before -> after table and asks once; pull asks before rewriting the file
-
-typewhisper_settings.py plan|apply|pull   # TypeWhisper's engine, API-server prefs and settings backup (backup.json is in private-dots); a stopgap until app settings move to Nix
-
-rex-settings apply|pull [--dry-run]   # Rex's app Settings vs .config/rex/settings.toml: apply makes the app match the file, pull makes the file match the app (scripts/ in .config/rex)
-```
+`dotup` (`dot update --skip-pull`) relinks after an add, rename or delete. A plain `dot update`
+pulls every environment first and skips a repo with uncommitted edits; `--dry` never pulls and
+needs `-v` to list the links that already exist. Each `.local/bin` script opens with a docstring
+that says what it does and why, and takes `--help`, so read those rather than a list here.
 
 `dot` is `~/dev/dotfiler/bin/dot`; the tests for it are `uv run --with pytest pytest`
 in that repo.
