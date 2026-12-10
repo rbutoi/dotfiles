@@ -237,55 +237,14 @@ local function tiled_layer_of(view, block_id)
   end
 end
 
--- Even layouts, side by side or stacked (prefix alt+1 / alt+2). Rex has no
--- preset layouts, and pane.balance keeps the current nesting, so every tiled block is
--- first chained beside its predecessor into a single row or column. The chain nests to
--- the right (a | (b | (c | d))), so the border after block k of n gets 1/(n-k+1) of
--- what is left, which makes every block the same size.
-local function even_layout(direction)
-  return function(ctx)
-    local view, err = rex.session.view{ session_id = ctx.session_id }
-    if not view then error(err) end
-    local layer = tiled_layer_of(view, ctx.block_id)
-    if not layer then return end
-    local ids = {}
-    for i, b in ipairs(layer.blocks) do ids[i] = b.block_id end
-    for i = 2, #ids do
-      local _, merr = rex.session.move_block{
-        session_id = ctx.session_id,
-        block_id = ids[i],
-        anchor_block_id = ids[i - 1],
-        direction = direction,
-      }
-      if merr then error(merr) end
-    end
-    for k = 1, #ids - 1 do
-      local _, rerr = rex.session.resize_pane{
-        session_id = ctx.session_id,
-        direction = direction,
-        before_block_id = ids[k],
-        after_block_id = ids[k + 1],
-        ratio = 1 / (#ids - k + 1),
-      }
-      if rerr then error(rerr) end
-    end
-  end
-end
-rex.action{ name = "even_horizontal", title = "Even Layout, Side by Side", run = even_layout("horizontal") }
-rex.action{ name = "even_vertical", title = "Even Layout, Stacked", run = even_layout("vertical") }
-rex.bind("ctrl+j>alt+1", "even_horizontal")
-rex.bind("ctrl+j>alt+2", "even_vertical")
-
--- prefix ctrl+s: make the pane a few rows high, to park a status or log pane out of the way
--- (tmux's `resize-pane -y 6`). Rex can only move a border to a ratio of its split, so the
--- pane's share is scaled by wanted rows / current rows (block `size`). The border moved is
--- the nearest vertical split above the pane, so a pane in a row with others shrinks with
--- them, and a pane in no vertical split is left alone. The window's other borders cost a
--- row or so each, so the result can be a row off.
-local small_rows = 6
--- The splits from the layout's root down to the block, each with the side the block is on.
+-- The splits from the layout's root down to the block, each with the side the block is on,
+-- and the block's own node as `leaf`.
 local function path_to(node, block_id, path)
-  if not node.split then return node.block_id == block_id and path or nil end
+  if not node.split then
+    if node.block_id ~= block_id then return nil end
+    path.leaf = node
+    return path
+  end
   local step = { node = node, in_before = true }
   path[#path + 1] = step
   if path_to(node.split.before, block_id, path) then return path end
@@ -297,6 +256,131 @@ local function first_block(node)
   while node.split do node = node.split.before end
   return node.block_id
 end
+
+-- Layouts, after tmux's select-layout (prefix alt+1 to alt+7). Rex has no preset layouts, and
+-- pane.balance keeps the current nesting, so a layout is built from scratch: the first block
+-- stays where it is, every other tiled block is moved beside one already placed (`moves`),
+-- and then the borders are sized from the outermost in (`borders`). Evenly dividing a chain
+-- nests it to the right (a | (b | (c | d))), so the border after block k of n gets
+-- 1/(n-k+1) of what is left, which makes every block the same size.
+local function chain(ids, direction, moves, borders)
+  for i = 2, #ids do
+    moves[#moves + 1] = { block = ids[i], anchor = ids[i - 1], direction = direction }
+  end
+  for k = 1, #ids - 1 do
+    borders[#borders + 1] = {
+      direction = direction, before = ids[k], after = ids[k + 1], ratio = 1 / (#ids - k + 1),
+    }
+  end
+end
+
+-- A `build(ids, moves, borders, cells)` function fills in the plan. `cells(direction)` is the
+-- window's width ("horizontal") or height ("vertical") in cells, worked out from the pane's
+-- own size and its share of the window, for layouts that fix a size in cells.
+local function layout_action(build)
+  return function(ctx)
+    local view, err = rex.session.view{ session_id = ctx.session_id }
+    if not view then error(err) end
+    local layer = tiled_layer_of(view, ctx.block_id)
+    if not layer or #layer.blocks < 2 then return end
+    local ids = {}
+    for i, b in ipairs(layer.blocks) do ids[i] = b.block_id end
+    local function cells(direction)
+      local size, serr = block_method(ctx, "size", {})
+      if not size then error(serr) end
+      local rect = path_to(layer.layout, ctx.block_id, {}).leaf.rect
+      if direction == "horizontal" then return size.columns / rect[3] end
+      return size.rows / rect[4]
+    end
+    local moves, borders = {}, {}
+    build(ids, moves, borders, cells)
+    for _, m in ipairs(moves) do
+      local _, merr = rex.session.move_block{
+        session_id = ctx.session_id,
+        block_id = m.block,
+        anchor_block_id = m.anchor,
+        direction = m.direction,
+        side = m.side,
+      }
+      if merr then error(merr) end
+    end
+    for _, b in ipairs(borders) do
+      local _, rerr = rex.session.resize_pane{
+        session_id = ctx.session_id,
+        direction = b.direction,
+        before_block_id = b.before,
+        after_block_id = b.after,
+        ratio = b.ratio,
+      }
+      if rerr then error(rerr) end
+    end
+  end
+end
+
+local function even_layout(direction)
+  return layout_action(function(ids, moves, borders) chain(ids, direction, moves, borders) end)
+end
+
+-- One main pane (the first) and the rest in a row or a column beside it, at tmux's default
+-- main-pane size of 80 columns or 24 rows. `border` is the direction of the border between
+-- the main pane and the rest ("horizontal" puts the main pane on the left, "vertical" on top),
+-- and `mirrored` puts it on the right or at the bottom instead.
+local main_cells = { horizontal = 80, vertical = 24 }
+local function main_layout(border, mirrored)
+  local rest_direction = border == "horizontal" and "vertical" or "horizontal"
+  return layout_action(function(ids, moves, borders, cells)
+    local main, first = ids[1], ids[2]
+    moves[1] = { block = first, anchor = main, direction = border, side = mirrored and "before" or "after" }
+    local share = math.min(math.max(main_cells[border] / cells(border), 0.1), 0.9)
+    if mirrored then
+      borders[1] = { direction = border, before = first, after = main, ratio = 1 - share }
+    else
+      borders[1] = { direction = border, before = main, after = first, ratio = share }
+    end
+    chain({ table.unpack(ids, 2) }, rest_direction, moves, borders)
+  end)
+end
+
+-- A grid with as many rows as columns, or one more row, as tmux's tiled layout: the first
+-- block of each row is chained below the one before, and the rest of a row beside its first.
+-- The row borders come after every border between rows, which are outer to them.
+local tiled = layout_action(function(ids, moves, borders)
+  local rows, columns = 1, 1
+  while rows * columns < #ids do
+    rows = rows + 1
+    if rows * columns < #ids then columns = columns + 1 end
+  end
+  local rows_of_ids = {}
+  local heads = {}
+  for r = 1, rows do
+    rows_of_ids[r] = { table.unpack(ids, (r - 1) * columns + 1, math.min(r * columns, #ids)) }
+    heads[r] = rows_of_ids[r][1]
+  end
+  -- heads first, so each row's other blocks have somewhere to go; borders outermost first
+  chain(heads, "vertical", moves, borders)
+  for _, row in ipairs(rows_of_ids) do chain(row, "horizontal", moves, borders) end
+end)
+
+for key, layout in pairs{
+  ["1"] = { "even_horizontal", "Even Layout, Side by Side", even_layout("horizontal") },
+  ["2"] = { "even_vertical", "Even Layout, Stacked", even_layout("vertical") },
+  ["3"] = { "main_horizontal", "Main Pane on Top", main_layout("vertical", false) },
+  ["4"] = { "main_vertical", "Main Pane on the Left", main_layout("horizontal", false) },
+  ["5"] = { "tiled", "Tiled Layout", tiled },
+  ["6"] = { "main_horizontal_mirrored", "Main Pane at the Bottom", main_layout("vertical", true) },
+  ["7"] = { "main_vertical_mirrored", "Main Pane on the Right", main_layout("horizontal", true) },
+} do
+  rex.action{ name = layout[1], title = layout[2], run = layout[3] }
+  rex.bind("ctrl+j>alt+" .. key, layout[1])
+end
+
+-- prefix ctrl+s: make the pane a few rows high, to park a status or log pane out of the way
+-- (tmux's `resize-pane -y 6`). Rex can only move a border to a ratio of its split, so the
+-- pane's share is scaled by wanted rows / current rows (block `size`). The border moved is
+-- the nearest vertical split above the pane, so a pane in a row with others shrinks with
+-- them, and a pane in no vertical split is left alone. The window's other borders cost a
+-- row or so each, so the result can be a row off.
+local small_rows = 6
 rex.action{
   name = "pane_small",
   title = "Shrink Pane to a Few Rows",
