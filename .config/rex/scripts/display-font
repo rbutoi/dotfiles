@@ -18,8 +18,7 @@ WHAT IT DOES
   which needs no extra permission for geometry) and, when that display changes, sets
   Settings > Terminal > Typography > Font size with
   `rex do client.setting.terminal.typography.size value=N`. That setting is the default
-  every pane starts from. init.lua binds cmd+0 to `once`, so it puts the mapped size back
-  after cmd+= / cmd+- have moved it.
+  every pane starts from. `once` does that by hand, for the display Rex is on now.
   A display with no entry is left alone. Editing the mapping applies it within a poll.
 
   Rex has one default size for all its windows, so with windows on two displays the size
