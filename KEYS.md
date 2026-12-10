@@ -31,6 +31,7 @@ binding changes.
 | `]`, `ctrl+]` | paste |
 | `alt+1` / `alt+2` | even layout, side by side / stacked |
 | `r` | type and run the last `claude --resume <id>` line from the pane's scrollback |
+| `ctrl+h` | pick a link from the pane with fzf and open it (Rex also has `u`; `U` opens the newest) |
 
 ## Without the prefix
 

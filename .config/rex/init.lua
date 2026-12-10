@@ -253,6 +253,20 @@ rex.action{
 }
 both("r", "claude_resume") -- also ctrl+j ctrl+r, like the other prefix keys
 
+-- prefix ctrl+h (tmux-fzf-links' key) or u: fzf picker over the links in the pane, and prefix U
+-- opens the newest one without the picker. The plugin is a git clone, not tracked here:
+--   git clone https://github.com/daehyeok/rex-fzf-links ~/.config/rex/plugins/rex-fzf-links
+-- It needs fzf on the PATH the panes' shells have. Without the clone the keys are left unbound.
+local fzf_links_ok, fzf_links = pcall(require, "plugins.rex-fzf-links")
+if fzf_links_ok then
+  fzf_links.setup({})
+  both("u", "pick_link")
+  rex.bind("ctrl+j>ctrl+h", "pick_link")
+  rex.bind("ctrl+j>shift+u", "open_last_link")
+else
+  rex.log("warn", "rex-fzf-links is not cloned; prefix u is unbound")
+end
+
 -- Copy mode uses Emacs keys, with no vi keys. The built-in key mode is named "copy";
 -- bindings written under any other name land in a mode nothing ever activates. Rex's
 -- config bindings stack over the client's shipped vi defaults, so those are blocked key
