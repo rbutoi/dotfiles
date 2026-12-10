@@ -10,9 +10,8 @@
 // environment (see AGENTS.md).
 //
 // A host that does not answer within six seconds is skipped, so an away Studio delays startup by
-// at most that long (a stopped laptop service refuses at once). A cold `.local` lookup can take
-// over two seconds inside pi, so a shorter limit would drop a host that is up. Run /reload once a
-// skipped host is back.
+// at most that long. A cold `.local` lookup can take over two seconds inside pi, so a shorter limit
+// would drop a host that is up. Run /reload once a skipped host is back.
 
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
