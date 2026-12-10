@@ -43,6 +43,7 @@ runs inside it).
 | `]` | paste | ✓ | ✓ | – | ✓ | in |
 | `alt+1` / `alt+2` | even layouts | ✓ | ✓ | – | ✓ | in |
 | `r` | type and run the last `claude --resume` line | ✓ | – | – | ✓ | in |
+| `ctrl+h` | fzf link picker for the pane | ✓ | – | – | ✓ | in |
 
 ## Without the prefix
 
