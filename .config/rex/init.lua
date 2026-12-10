@@ -47,33 +47,19 @@ rex.bind("ctrl+j>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>shift+-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>x", "pane.close")
 both("z", "pane.zoom")
--- cmd+shift+enter is the shipped Restore Pane shortcut (View > Pane), a zoom toggle. The tab bar
--- has no zoom indicator of its own, so this action also puts zoom_marker in front of the label of
--- each window that has a zoom, as tmux marks a zoomed window with Z. The zoom is the server's
--- session.zoom_block. The label is changed only where it disagrees with the zoom, so a window
--- renamed while zoomed keeps its new name when it is unzoomed.
-local zoom_marker = "[Z] "
+-- cmd+shift+enter is the shipped Restore Pane shortcut (View > Pane), a zoom toggle. This action
+-- zooms on the server (session.zoom_block) rather than in the app, so the zoom is visible to
+-- scripts/zoom-tab-marker.lua, which puts the "[Z] " tab marker on the window while it is zoomed.
+-- The marker is that script's job, not this action's: a zoom can also end by moving focus.
 rex.action{
-  name = "zoom_pane_marked",
-  title = "Zoom Pane, Marking the Tab",
+  name = "zoom_pane_server",
+  title = "Zoom Pane (Server)",
   run = function(ctx)
     local _, err = rex.session.zoom_block{ session_id = ctx.session_id }
     if err then error(err) end
-    local view, verr = rex.session.view{ session_id = ctx.session_id }
-    if verr then error(verr) end
-    for _, window in ipairs(view.windows) do
-      local zoomed = window.zoomed_block_id ~= nil or window.tiled_zoomed_block_id ~= nil
-      local label = window.label or ""
-      local marked = label:sub(1, #zoom_marker) == zoom_marker
-      if zoomed and not marked then
-        rex.session.set_window_label{ session_id = ctx.session_id, window_id = window.window_id, label = zoom_marker .. label }
-      elseif marked and not zoomed then
-        rex.session.set_window_label{ session_id = ctx.session_id, window_id = window.window_id, label = label:sub(#zoom_marker + 1) }
-      end
-    end
   end,
 }
-rex.bind("cmd+shift+enter", "zoom_pane_marked")
+rex.bind("cmd+shift+enter", "zoom_pane_server")
 -- One key for a scratch terminal over the layout, like Zellij's ToggleFloatingPanes:
 -- with no floating pane in the active tab it opens one, otherwise it hides or restores
 -- it. Neither built-in is a toggle alone: pane.new_floating always makes another pane,
