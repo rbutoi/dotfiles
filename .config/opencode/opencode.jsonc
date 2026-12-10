@@ -1,7 +1,8 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  // Providers and the default model come from plugins/infra-inference.ts, which reads
+  // The Studio's providers come from plugins/infra-inference.ts, which reads
   // ~/.config/infra/endpoints.json (`llmctl clients` generates it from ~/dev/infra/hosts/*.toml).
+  // A laptop's own oMLX.app provider and default model: profiles/laptop/.config/opencode/opencode.json.
   // Hybrid local/frontier setup: subagents below run on the Studio ($0 tokens) and escalate to
   // frontier models through the MCP bridge in ~/dev/infra/mcp (tools surface as frontier_*).
   // opencode 2.x reads servers from `mcp.servers`; a flat `mcp.<name>` entry is parsed to null.
