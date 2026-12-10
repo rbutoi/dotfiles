@@ -735,15 +735,45 @@ def prune(args):
             print("  kept %s: %s" % (name, e))
 
 
+def session_isolated_to(path):
+    """Whether the Claude Code session running this is isolated to the workspace at `path`.
+
+    Claude Code appends a `worktree-state` record to the session's transcript whenever the session
+    enters a worktree (`worktreeSession.worktreePath`) and a null one when it leaves, so the last one
+    is the answer. The transcript is `<config dir>/projects/*/<CLAUDE_CODE_SESSION_ID>.jsonl`, found
+    by session id because its folder is named after wherever the session started. Nothing in the
+    session's environment says it: the id is the only handle, and outside a session there is none.
+    Unreadable or unrecognised means no, so this can never stop a landing."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        return False
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    state = None
+    try:
+        found = os.path.join(glob.escape(config), "projects", "*", glob.escape(sid) + ".jsonl")
+        for transcript in glob.glob(found):
+            with open(transcript, errors="replace") as f:
+                for line in f:
+                    if '"worktree-state"' in line:
+                        record = json.loads(line)
+                        if record.get("type") == "worktree-state":
+                            state = record.get("worktreeSession")
+        bound = state["worktreePath"] if state else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return bool(bound) and os.path.realpath(bound) == os.path.realpath(path)
+
+
 def land(args):
     """Fold a workspace's work into `default` and remove the workspace: the end of being parallel.
 
     Everything that rewrites commits runs from inside `default`, because a rewrite is what makes a
     workspace stale and the only working copy that may move is the one it runs in. The workspace is
     forgotten afterwards, so nothing is left stale. Its stack goes onto `default`'s parent, then
-    `default`'s own `@` moves on top. Nothing is changed until everything that could refuse has been
-    asked, and a landing that conflicts is undone. Once it has held, the workspace's dev servers are
-    stopped (`stop_dev_servers`) so none writes into the directory after it is deleted."""
+    `default`'s own `@` moves on top, carrying any uncommitted work it holds. Nothing is changed
+    until everything that could refuse has been asked, and a landing that conflicts, with the stack
+    or with that work, is undone to the operation before it. Once it has held, the workspace's dev
+    servers are stopped (`stop_dev_servers`) so none writes into the directory after it is deleted."""
     if len(args) > 1 or any(a.startswith("-") for a in args):
         die("usage: worktree-hook.py land [<workspace>] (the workspace you are in, by default)")
     cwd = os.getcwd()
@@ -762,18 +792,18 @@ def land(args):
     if name == "default":
         die("'default' is where work lands; run this from a secondary workspace, or name one")
 
-    # Both `@`s must be empty: a non-empty one holds work that landing would have to carry or drop,
-    # and that is for a person to decide. The one exception is a workspace `@` that has been
+    # The workspace's `@` must be empty: a non-empty one holds work that landing would have to carry
+    # or drop, and that is for a person to decide. The one exception is a `@` that has been
     # described: that is a finished commit still sitting in the working copy, so it is committed
     # with `jj new`, run in the workspace itself so no other working copy goes stale. Undescribed
-    # changes, and anything in default's `@`, are still refused.
+    # changes are still refused. `default`'s `@` may hold work: the landing goes underneath it, and
+    # it is carried on top (below) -- or the landing is undone if the two conflict.
     update_stale(main, path)
-    for who, where in (("workspace '%s'" % name, path), ("default", main)):
-        held = jj_ids(where, "@ & ~empty()")
-        if held is None:
-            die(unreadable(where))
-        if held and not (where == path and jj_has(path, '@ & ~description(exact:"")')):
-            die("%s has uncommitted changes; commit or abandon them first" % who)
+    held = jj_ids(path, "@ & ~empty()")
+    if held is None:
+        die(unreadable(path))
+    if held and not jj_has(path, '@ & ~description(exact:"")'):
+        die("workspace '%s' has uncommitted changes; commit or abandon them first" % name)
     if jj_has(path, '@ & ~empty() & ~description(exact:"")'):
         change = jj_log(path, "@", "change_id.shortest(8)")
         print("workspace '%s': its @ (%s) is a described change; running `jj new` so it lands as a commit" % (
@@ -791,13 +821,30 @@ def land(args):
             die("default's '@-' must be exactly one commit to land onto, got %d" % len(base))
         if jj_has(main, conflicted):
             die("workspace '%s' already has conflicts; resolve them in it first" % name)
+        # Asked from `default`, so jj has snapshotted any uncommitted edits there first and this
+        # operation holds them: both rebases below can be undone to it, edits included.
+        before = out(jj(main, "op", "log", "--no-graph", "-n", "1", "-T", "id")) or die(unreadable(main))
+        was_conflicted = jj_has(main, "conflicts() & @")
+        if jj_has(main, "@ & ~empty()"):
+            print("default has uncommitted changes; landing '%s' underneath them" % name)
         must(jj(main, "rebase", "-s", "roots(%s)" % unique, "-d", base[0]), "jj rebase")
         # A conflicted rebase is still a rebase to jj, and landing it would hide the conflict in `default`.
         if jj_has(main, conflicted):
-            must(jj(main, "undo"), "jj undo")
+            must(jj(main, "op", "restore", before), "jj op restore")
             die("landing '%s' on default's parent conflicts; rebase it in the workspace and resolve it there" % name)
         must(jj(main, "rebase", "-r", "@", "-d", "parents(%s)" % theirs), "jj rebase")
+        # Carrying default's own edits on top is a rebase too, and can conflict with what landed.
+        if not was_conflicted and jj_has(main, "conflicts() & @"):
+            must(jj(main, "op", "restore", before), "jj op restore")
+            die("landing '%s' conflicts with the uncommitted changes in default; commit them in default "
+                "and rebase them over the landing, or rebase the workspace onto them, then land again" % name)
     # Only once the landing has held: a refused or undone one keeps the workspace, and its server.
+    if session_isolated_to(path):
+        # The harness keeps an isolated session bound to the directory it was isolated to, so after
+        # this its every Bash call is refused as running in the shared checkout; only file tools stay.
+        warn("this Claude Code session is isolated to workspace '%s'; removing it now means every Bash "
+             "command in this session is refused from here on (only file tools and SendMessage keep "
+             "working). Finish your shell work first, or land from another session." % name)
     stop_dev_servers(path)
     forget_and_discard(main, name, path)
     print("landed %d commit%s from '%s' on default; removed %s" % (
