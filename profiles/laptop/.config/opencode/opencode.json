@@ -11,6 +11,11 @@
           "name": "gemma-4-26b-a4b-it-4bit",
           "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
           "limit": { "context": 65536, "output": 16384 }
+        },
+        "Qwen4-35B-A3B-oQ4e-mtp": {
+          "name": "Qwen4-35B-A3B-oQ4e-mtp",
+          "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
+          "limit": { "context": 131072, "output": 16384 }
         }
       }
     }
