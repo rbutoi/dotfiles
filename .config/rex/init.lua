@@ -47,6 +47,8 @@ rex.bind("ctrl+j>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>shift+-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>x", "pane.close")
 both("z", "pane.zoom")
+-- A [Z] in the tab of a zoomed pane (zoom-marker/README.md).
+require("zoom-marker").setup{ enabled = true }
 -- One key for a scratch terminal over the layout, like Zellij's ToggleFloatingPanes:
 -- with no floating pane in the active tab it opens one, otherwise it hides or restores
 -- it. Neither built-in is a toggle alone: pane.new_floating always makes another pane,
