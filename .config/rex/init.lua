@@ -86,11 +86,26 @@ rex.action{
 }
 rex.bind("ctrl+j>m", "float_toggle")
 rex.bind("ctrl+j>shift+'", "pane.move_to_new_tab")
--- resize without the prefix
-rex.bind("ctrl+shift+left", "pane.resize", { amount = 4, direction = "left" })
-rex.bind("ctrl+shift+right", "pane.resize", { amount = 4, direction = "right" })
-rex.bind("ctrl+shift+up", "pane.resize", { amount = 4, direction = "up" })
-rex.bind("ctrl+shift+down", "pane.resize", { amount = 4, direction = "down" })
+-- Pane resize mode: ctrl+j e, then hjkl or the arrows for 4% a press, shift+hjkl for 15%.
+-- hjkl are Vim's: all four directions sit on the home row with no modifier. The arrows are
+-- there for ease, since they need no learning. The mode is exclusive, so the keys don't
+-- reach the shell while it's on; Escape or ctrl+g leaves it.
+rex.mode("resize", { exclusive = true })
+rex.bind("ctrl+j>e", "client.mode.enter", { name = "resize" })
+rex.bind("resize/h", "pane.resize", { direction = "left", amount = 4 })
+rex.bind("resize/j", "pane.resize", { direction = "down", amount = 4 })
+rex.bind("resize/k", "pane.resize", { direction = "up", amount = 4 })
+rex.bind("resize/l", "pane.resize", { direction = "right", amount = 4 })
+rex.bind("resize/left", "pane.resize", { direction = "left", amount = 4 })
+rex.bind("resize/down", "pane.resize", { direction = "down", amount = 4 })
+rex.bind("resize/up", "pane.resize", { direction = "up", amount = 4 })
+rex.bind("resize/right", "pane.resize", { direction = "right", amount = 4 })
+rex.bind("resize/shift+h", "pane.resize", { direction = "left", amount = 15 })
+rex.bind("resize/shift+j", "pane.resize", { direction = "down", amount = 15 })
+rex.bind("resize/shift+k", "pane.resize", { direction = "up", amount = 15 })
+rex.bind("resize/shift+l", "pane.resize", { direction = "right", amount = 15 })
+rex.bind("resize/=", "pane.balance")
+rex.bind("resize/ctrl+g", "client.mode.exit")
 -- cmd+d (Split Right by default) reaches the program instead; see KEYS.md.
 rex.unbind("cmd+d")
 
