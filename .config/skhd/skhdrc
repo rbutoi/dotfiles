@@ -1,6 +1,8 @@
 # -*- mode: conf-unix -*-
 
-cmd + ctrl - return : open -a Ghostty
+# focus-app jumps to the app's space with InstantSpaceSwitcher (no animation), then opens it;
+# it falls back to plain `open`. See scripts/focus-app.
+cmd + ctrl - return : ~/.config/skhd/scripts/focus-app /Applications/Ghostty.app
 
 # Dropped because skhd consumes the key before the focused app sees it:
 #   cmd + ctrl - e : open /Applications/Emacs.app             (shadows Finder > Eject)

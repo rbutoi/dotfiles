@@ -1,0 +1,49 @@
+#!/bin/bash
+# focus-app: bring an app to the front without macOS's space-switch animation.
+#
+# Usage: focus-app /Applications/Foo.app
+#
+# `open Foo.app` makes macOS animate across to whichever space the app's
+# window is on. InstantSpaceSwitcher's ISSCli changes space with no animation,
+# so this looks up the app's space (app-space.swift), jumps there with
+# `ISSCli index <n>`, and only then runs `open`, which finds the app already on
+# the active space and just focuses it.
+#
+# Every step falls back to a plain `open`, so a binding always at least
+# launches or focuses the app, only with the animation:
+#   - the app isn't running, has no window, or is on another display
+#   - ISSCli is missing or fails
+#   - the helper isn't compiled yet (see below)
+#
+# The lookup is not cached: it takes about 30 ms, and a cached answer would be
+# wrong as soon as a window moves. What is cached is the compiled helper,
+# because running Swift from source costs about a second. On first use (or
+# after app-space.swift changes) it is built in the background, so the key
+# press that triggers the build doesn't wait for it.
+#
+# bash 3.2 compatible: skhd runs this with whatever shell macOS provides.
+
+app=$1
+[ -n "$app" ] || { echo "usage: focus-app /Applications/Foo.app" >&2; exit 2; }
+
+iss=/Applications/InstantSpaceSwitcher.app/Contents/MacOS/ISSCli
+src=$(dirname "$0")/app-space.swift
+bin=${XDG_CACHE_HOME:-$HOME/.cache}/skhd/app-space
+
+if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
+  # Build to a temp name and rename, so two key presses can't run a half-written binary.
+  (
+    mkdir -p "$(dirname "$bin")" &&
+      swiftc -O "$src" -o "$bin.$$" 2>/dev/null &&
+      mv "$bin.$$" "$bin"
+    rm -f "$bin.$$"
+  ) >/dev/null 2>&1 &
+  [ -x "$bin" ] || { open "$app"; exit; }  # no binary yet: don't wait for the build
+fi
+
+if [ -x "$iss" ] && out=$("$bin" "$app" 2>/dev/null); then
+  case $out in
+    "switch "*) "$iss" index "${out#switch }" >/dev/null 2>&1 ;;
+  esac
+fi
+exec open "$app"
