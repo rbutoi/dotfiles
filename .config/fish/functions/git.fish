@@ -10,6 +10,13 @@ function git --wraps git --description "git, but a pull also lists the commits i
     # The range is "HEAD before the pull".."HEAD" rather than ORIG_HEAD..HEAD:
     # a pull that is already up to date leaves ORIG_HEAD at an earlier,
     # unrelated operation, and the log would then show stale commits.
+    #
+    # A big pull from several people also gets git_authors.py's per-author
+    # summary under the log. Both thresholds must be met, so a pile of your own
+    # commits or a couple of someone else's stays quiet. Override them with
+    # `set -g git_pull_summary_min_commits N` / `..._min_authors N` (a huge N
+    # turns it off). The tool takes any range by hand and defaults to the latest
+    # pull, so `git_authors.py` is the same summary on demand.
     if test "$argv[1]" != pull
         command git $argv
         return
@@ -20,5 +27,9 @@ function git --wraps git --description "git, but a pull also lists the commits i
     set -l after (command git rev-parse --verify --quiet HEAD)
     if test -n "$before" -a "$before" != "$after"
         command git lgs $before..$after
+        set -q git_pull_summary_min_commits; or set -l git_pull_summary_min_commits 10
+        set -q git_pull_summary_min_authors; or set -l git_pull_summary_min_authors 2
+        git_authors.py --min-commits $git_pull_summary_min_commits \
+            --min-authors $git_pull_summary_min_authors $before..$after
     end
 end

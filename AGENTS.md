@@ -49,6 +49,8 @@ emacs_bench.py run [--restart] --label X   # time startup (and a real restart-em
 emacs_bench.py ab <worktree>/.config/emacs   # judge a change: this config vs another, interleaved run by run
 emacs_bench.py profile [--functions elpaca] [--restart]   # where startup (and shutdown) time goes
 
+git_authors.py [RANGE]        # per-author commits and lines for a range, default what the last pull brought in; `git pull` prints it after a big multi-author pull (thresholds: git_pull_summary_min_commits / _min_authors)
+
 slack_sections.py login <workspace>    # Slack sidebar sections and notification levels as TOML; configs in ~/.config/slack-sections (private-dots)
 slack_sections.py plan|apply|pull      # apply shows a before -> after table and asks once; pull asks before rewriting the file
 
