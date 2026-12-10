@@ -1,7 +1,6 @@
 # -*- mode: conf-unix -*-
 
-# focus-app jumps to the app's space with InstantSpaceSwitcher (no animation), then opens it;
-# it falls back to plain `open`. See scripts/focus-app.
+# Jumps to the app's space without the animation; see scripts/focus-app.
 cmd + ctrl - return : ~/.config/skhd/scripts/focus-app /Applications/Ghostty.app
 
 # Dropped because skhd consumes the key before the focused app sees it:
