@@ -967,14 +967,38 @@ time.sleep(1); os.rename(sys.argv[3], sys.argv[2])' "$lock" "$index" "$BATS_TEST
   [ -f "$repo/described.txt" ]
 }
 
-@test "land: refuses when default has uncommitted changes" {
+@test "land: goes in underneath default's uncommitted changes and leaves them in place" {
   repo=$(new_repo)
   ws=$(new_ws "$repo" feat 1)
   printf 'x\n' >"$repo/loose.txt"
   run land_in "$ws"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"underneath them"* ]]
+  [ ! -d "$ws" ]
+  [ -z "$(ws_named "$repo" feat)" ]
+  [ "$(below_main "$repo" | head -1)" = "ws work 1" ]
+  # default has both the landed file and its own edit, and the edit is still uncommitted.
+  [ -f "$repo/w1.txt" ]
+  [ "$(cat "$repo/loose.txt")" = "x" ]
+  [ -n "$(env -C "$repo" jj diff --no-pager --name-only 2>/dev/null | rg loose.txt)" ]
+  assert_not_stale "$repo"
+}
+
+@test "land: a landing that conflicts with default's uncommitted changes is undone, edits intact" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  (cd "$ws" && printf 'theirs\n' >a.txt && jj commit -m 'ws edits a' >/dev/null 2>&1)
+  printf 'mine\n' >"$repo/a.txt"
+  run land_in "$ws"
   [ "$status" -ne 0 ]
-  [[ "$output" == *"default has uncommitted changes"* ]]
+  [[ "$output" == *"uncommitted changes in default"* ]]
   [ -d "$ws" ]
+  [ -n "$(ws_named "$repo" feat)" ]
+  # nothing was left conflicted, default still holds its own edit, and neither side went stale.
+  [ -z "$(env -C "$repo" jj log --no-pager --no-graph -r 'conflicts()' -T 'change_id')" ]
+  [ "$(cat "$repo/a.txt")" = "mine" ]
+  assert_not_stale "$repo"
+  assert_not_stale "$ws"
 }
 
 @test "land: a conflicting landing is undone and the workspace kept" {

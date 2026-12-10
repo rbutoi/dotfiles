@@ -149,14 +149,21 @@ workspace is just removed.
 
 What it refuses, before changing anything:
 
-- an `@` with uncommitted changes, in the workspace or in `default` (commit or abandon them first).
-  A workspace `@` that has a description is a finished commit, not loose work: `land` says so and
-  runs `jj new` in the workspace, then lands it with the rest;
+- a workspace `@` with uncommitted changes (commit or abandon them first). A workspace `@` that has
+  a description is a finished commit, not loose work: `land` says so and runs `jj new` in the
+  workspace, then lands it with the rest;
 - a workspace whose own commits already hold conflicts;
 - a `default` whose `@-` is a merge, when there is work to carry.
 
-A landing that conflicts with what `default` has gained is undone (`jj undo`) and the workspace left
-exactly as it was: rebase it in the workspace, resolve the conflicts there, and land again.
+**`default`'s own uncommitted changes are not a reason to refuse.** The landing goes in underneath
+them: the workspace's commits go onto `default`'s parent and `default`'s `@`, edits and all, moves
+on top. A session working in `default` sees the landed files appear, which is all that changes.
+
+A landing that conflicts is undone and everything left exactly as it was, `default`'s uncommitted
+edits included (`jj op restore` to the operation before it). That covers both a conflict with what
+`default` has gained, where you rebase the workspace, resolve the conflicts there and land again, and
+a conflict with `default`'s uncommitted edits, where you commit them in `default` and rebase them
+over the landing, or rebase the workspace onto them. Both are for whoever ran `land` to clean up.
 
 Unlike `prune`, it does not refuse a workspace that something is running in. Landing is deliberate and
 usually run from inside the workspace being removed, so the shell's own directory is gone afterwards;
