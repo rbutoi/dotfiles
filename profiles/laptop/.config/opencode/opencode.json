@@ -1,6 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "local-mlx/gemma-4-26b-a4b-it-4bit",
   "providers": {
     "local-mlx": {
       "name": "oMLX (local)",
