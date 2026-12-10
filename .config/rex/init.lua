@@ -289,7 +289,7 @@ if fzf_links_ok then
   rex.bind("ctrl+j>ctrl+h", "pick_link")
   rex.bind("ctrl+j>shift+u", "open_last_link")
 else
-  rex.log("warn", "rex-fzf-links is not cloned; prefix u is unbound")
+  rex.log("warn", "rex-fzf-links did not load, so prefix u is unbound: " .. tostring(fzf_links))
 end
 
 -- Copy mode uses Emacs keys, with no vi keys. The built-in key mode is named "copy";
