@@ -38,6 +38,7 @@ runs inside it).
 | `"` | move pane to a new tab | ✓ | ✓ | ✓ | ✓ | in |
 | `s` | previous session, else next | ✓ | ✓ | ✓ | ✓ | in |
 | `w` | session picker | ✓ | ✓ | ✓ | ✓ | in |
+| `ctrl+s` | make the pane a few rows high | ✓ | – | – | ✓ | in |
 | `d` | detach | – | – | ✓ | ✓ | in |
 | `space` / `[` | copy mode | ✓ | ~ | ~ | ✓ | in |
 | `]` | paste | ✓ | ✓ | – | ✓ | in |

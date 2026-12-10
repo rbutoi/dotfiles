@@ -94,7 +94,7 @@ keybinds clear-defaults=true {
 
         // sessions: s goes back to the previous session, or with no history to the next
         // running one, so with two sessions it flips between them. w opens the picker.
-        bind "s" "Ctrl s" { ToggleSession; SwitchToMode "Locked"; }
+        bind "s" { ToggleSession; SwitchToMode "Locked"; }
         bind "w" {
             LaunchOrFocusPlugin "session-manager" {
                 floating true
