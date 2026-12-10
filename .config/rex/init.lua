@@ -251,7 +251,7 @@ rex.action{
     run_helper("claude_resume", { scripts .. "claude-resume", ctx.session_id, ctx.block_id })
   end,
 }
-rex.bind("ctrl+j>r", "claude_resume")
+both("r", "claude_resume") -- also ctrl+j ctrl+r, like the other prefix keys
 
 -- Copy mode uses Emacs keys, with no vi keys. The built-in key mode is named "copy";
 -- bindings written under any other name land in a mode nothing ever activates. Rex's

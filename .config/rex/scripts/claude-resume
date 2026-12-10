@@ -24,6 +24,13 @@ set -euo pipefail
 session=$1
 block=$2
 
+# A key press runs this from the Rex server, whose PATH is just /usr/bin:/bin:/usr/sbin:/sbin,
+# so `rex` is not found by name there. The app keeps its binary in a versioned folder, with
+# `Current` pointing at the running one (rexlib.py finds it the same way).
+if ! command -v rex >/dev/null 2>&1; then
+    PATH="$PATH:${REX_BIN_DIR:-$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS}"
+fi
+
 line=$(
     rex capture -s "$session" -b "$block" --unwrap \
         | sed -En 's/^ *(claude( .*)? --resume +[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}) *$/\1/p' \
