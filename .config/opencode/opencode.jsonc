@@ -4,6 +4,9 @@
   // ~/.config/infra/endpoints.json (`llmctl clients` generates it from ~/dev/infra/hosts/*.toml).
   // A laptop's own oMLX.app provider and default model: profiles/laptop/.config/opencode/opencode.json.
   // Subagents below run on the Studio ($0 tokens) and stay local; they escalate to nothing.
+  // Frontier escalation (frontier_* tools wrapping the agy/claude/codex CLIs through a read-only
+  // bridge) was removed 2026-12-10, pending a better design: revert dotfiles 4c5bd5f (this file,
+  // plus the pi frontier-bridge.ts extension) and infra 5ce5a78 (bridge script, test, docs).
   "agents": {
     "explore": {
       "mode": "subagent",
