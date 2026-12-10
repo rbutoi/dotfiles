@@ -1,0 +1,26 @@
+# The settings `rex-settings` can read back from the app: the preference that holds each one
+# (Workspace.* in the app's macOS preferences) and how its value is encoded there. A setting that
+# is not listed cannot be compared: apply sends it every time and pull leaves it alone.
+#
+#   codec "percent": the setting takes 0-100, the preference stores a fraction
+#   codec "camel":   the setting's snake_case choice is stored in camelCase
+#   codec "theme":   the preference stores a theme id; the setting takes a themes/ file name or a
+#                    built-in theme's name
+#   no codec:        stored as it is
+#
+# Not listed because no preference could be tied to them without flipping the setting in the
+# live app: interface.appearance.style and interface.appearance.tint. Add an entry here once one
+# is known.
+[settings]
+"interface.appearance.scheme" = { pref = "Workspace.appearance" }
+"interface.tabs.color" = { pref = "Workspace.tabIconColorMode", codec = "camel" }
+"interface.panes.density" = { pref = "Workspace.paneDensity" }
+"interface.active_panes.active_border" = { pref = "Workspace.showsActivePaneBorder" }
+"interface.active_panes.active_border_color" = { pref = "Workspace.activePaneBorderColor" }
+"interface.active_panes.active_border_opacity" = { pref = "Workspace.activePaneBorderOpacity", codec = "percent" }
+"interface.inactive_panes.content_opacity" = { pref = "Workspace.inactivePaneContentOpacity", codec = "percent" }
+"interface.inactive_panes.surface_opacity" = { pref = "Workspace.inactivePaneSurfaceOpacity", codec = "percent" }
+"themes.dark.palette" = { pref = "Workspace.darkThemeID", codec = "theme" }
+"themes.dark.extended_palette" = { pref = "Workspace.darkUsesExtendedThemePalette" }
+"themes.light.palette" = { pref = "Workspace.lightThemeID", codec = "theme" }
+"themes.light.extended_palette" = { pref = "Workspace.lightUsesExtendedThemePalette" }

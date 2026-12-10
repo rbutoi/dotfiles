@@ -54,7 +54,7 @@ slack_sections.py plan|apply|pull      # apply shows a before -> after table and
 
 typewhisper_settings.py plan|apply|pull   # TypeWhisper's engine, API-server prefs and settings backup (backup.json is in private-dots); a stopgap until app settings move to Nix
 
-rex-settings plan|apply|drift|snapshot   # Rex's app Settings from .config/rex/settings.toml; apply saves a baseline, drift lists preferences changed in the GUI since (scripts/ in .config/rex)
+rex-settings apply|pull [--dry-run]   # Rex's app Settings vs .config/rex/settings.toml: apply makes the app match the file, pull makes the file match the app (scripts/ in .config/rex)
 ```
 
 `dot` is `~/dev/dotfiler/bin/dot`; the tests for it are `uv run --with pytest pytest`

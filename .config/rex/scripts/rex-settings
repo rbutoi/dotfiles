@@ -13,53 +13,55 @@ WHY
   it. The docs say "a future version of Rex will use this same interface [rex.set] for all of
   its general settings" (https://www.superlogical.com/rex/docs/customize/config), but today
   `rex.set` only takes resume rules. Every Settings option also exists as a client action,
-  `client.setting.*`, so this script drives those from settings.toml and the app's state
-  becomes reproducible on a new machine.
+  `client.setting.*`, so this script moves values between settings.toml and the app, and the
+  app's state becomes reproducible on a new machine.
 
-WHAT IT DOES
-  1. Themes: for each `palette = "<file>"` under [themes.dark|light], makes sure the app has a
-     theme imported from themes/<file> (`client.theme.import`), skipping the import when one
-     with that file name and background colour is already there. Rex names imports "Imported
-     Theme N" whatever the file is called, so the file name and background recorded in the
-     app's preferences are what identify one. Editing a theme file's colours imports a fresh
-     copy; the old one stays in Settings > Themes for you to delete.
-  2. Settings: runs every other key in settings.toml as
-     `client.setting.<table path>.<key>` with an explicit value.
+HOW
+  settings.toml lists the settings it manages: a table path plus a key is the action name
+  without the `client.setting.` prefix. A setting action cannot be read (called without `value`
+  it is a write, see rexlib.rex_do), but the app keeps its values in its preferences, which can
+  be. rex-settings.toml maps each setting to the preference that holds it and how the value is
+  encoded there (an opacity of 80 is stored as 0.8). So the file and the app compare directly,
+  with no record of the last sync, and the command you run says which side wins. A setting with
+  no mapping cannot be read: apply sends it every time and pull leaves it alone.
 
-  Every setting is written with an explicit value, so applying is idempotent. (A setting action
-  called without `value` is a write, not a read: see rexlib.rex_do.)
+  apply  the file wins. Sets the settings where the app differs, with explicit values, so a
+         second run changes nothing. A table with any difference is sent whole, in file order,
+         because extended_palette derives from the palette above it; tables run side by side.
+  pull   the app wins. Rewrites those lines of the file where the app differs, keeping the
+         comments around them. Only settings already in the file are pulled, so a block you
+         commented out stays out; add a new setting by hand.
 
-DRIFT
-  Nothing flows back from the app: a change made in the Settings window lands in the app's
-  preferences and nowhere in this repo. `drift` makes it visible. After every `apply` the
-  script saves the app's Workspace.* preferences as a baseline, and `drift` prints each key
-  that differs from it, so a GUI tweak shows up as old -> new. Keys the app never wrote are
-  "unset" (they sit at Rex's defaults), so a key first appearing is reported too. Preference
-  names are the app's own and do not match the action names (and units differ: an opacity of
-  80 is stored as 0.8), so a drifted key is put into settings.toml by hand.
-  The baseline is machine state, kept in $XDG_STATE_HOME/rex-settings/baseline.json and not in
-  the repo. Imported themes are compared by name, since their ids are random, and keys the app
-  or display-font rewrite on their own (IGNORED below) are left out.
+  Themes: a `palette = "<file>"` ending in .conf names a file in themes/. apply imports it
+  (`client.theme.import`) when the app has no theme from that file with the file's current
+  background colour, since Rex names imports "Imported Theme N" whatever the file is called, so
+  the file name and background in the app's preferences are what identify one. Editing a theme
+  file's colours imports a fresh copy; the old one stays in Settings > Themes for you to delete.
 
 USAGE
-  rex-settings apply     import missing themes, apply every setting, then save the baseline
-  rex-settings plan      print what apply would run, touching nothing
-  rex-settings drift     list preferences that changed since the baseline (exit 1 if any)
-  rex-settings snapshot  accept the app's current preferences as the baseline
+  rex-settings apply [--dry-run] [--yes]  set the app to what the file says
+  rex-settings pull [--dry-run] [--yes]   set the file to what the app has
 
-  It acts on the one Rex app that is connected; with several, set REX_CLIENT to a label.
+  Both list each difference as `setting: old -> new`, then ask before overwriting. apply asks
+  only when it would overwrite a value it can read, and offers `p` to pull instead, since a
+  change made in the Settings window looks the same as a file edit not applied yet. --yes skips
+  the question (use it from a file watcher); with no terminal and no --yes nothing is written.
+  --dry-run stops after the list and exits 1 if there is anything to do. apply acts on the one
+  Rex app that is connected; with several, set REX_CLIENT to a label.
 
 ENVIRONMENT
   REX_SETTINGS   the settings file (default: settings.toml in the config dir)
-  REX_SETTINGS_BASELINE   the baseline file
   REX_BIN        the rex CLI (see rexlib.py)
 """
 
+import argparse
 import json
 import os
+import re
 import sys
 import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import rexlib
@@ -67,17 +69,8 @@ import rexlib
 CONFIG = Path(__file__).resolve().parent.parent
 SETTINGS = Path(os.environ.get("REX_SETTINGS", CONFIG / "settings.toml"))
 THEMES = CONFIG / "themes"
-BASELINE = Path(
-    os.environ.get(
-        "REX_SETTINGS_BASELINE",
-        Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
-        / "rex-settings/baseline.json",
-    )
-)
-UNSET = "<unset>"
-# display-font rewrites the text size by itself whenever the window changes display, so it
-# would always read as drift.
-IGNORED = {"Workspace.terminalFontPointSize"}
+# The settings that can be read back, and where the app keeps each one.
+MAPPING = tomllib.loads(Path(__file__).resolve().with_suffix(".toml").read_text())["settings"]
 
 
 def flatten(table: dict, prefix: str = ""):
@@ -95,49 +88,6 @@ def custom_themes(prefs: dict | None = None) -> list[dict]:
     return json.loads(raw) if raw else []
 
 
-def prefs_snapshot() -> dict[str, object]:
-    """The app's Workspace.* preferences as plain JSON values. Blobs such as window state carry
-    nothing a setting maps to and are dropped, except the theme list, kept by name."""
-    prefs = rexlib.read_prefs()
-    snap: dict[str, object] = {
-        k: v
-        for k, v in prefs.items()
-        if k.startswith("Workspace.") and k not in IGNORED and isinstance(v, (bool, int, float, str))
-    }
-    snap["Workspace.customThemes"] = sorted(t["name"] for t in custom_themes(prefs))
-    return snap
-
-
-def settled_snapshot() -> dict[str, object]:
-    """The preferences once they stop changing: they lag the settings just written by a moment."""
-    snap = prefs_snapshot()
-    for _ in range(10):
-        time.sleep(0.3)
-        newer = prefs_snapshot()
-        if newer == snap:
-            break
-        snap = newer
-    return snap
-
-
-def save_baseline(snap: dict[str, object]) -> None:
-    BASELINE.parent.mkdir(parents=True, exist_ok=True)
-    BASELINE.write_text(json.dumps(snap, indent=2, sort_keys=True) + "\n")
-
-
-def drift() -> int:
-    if not BASELINE.exists():
-        print(f"no baseline at {BASELINE}: run `apply`, or `snapshot` to accept the current state")
-        return 1
-    old, new = json.loads(BASELINE.read_text()), prefs_snapshot()
-    changed = [k for k in sorted(old | new) if old.get(k, UNSET) != new.get(k, UNSET)]
-    for key in changed:
-        print(f"{key}: {old.get(key, UNSET)} -> {new.get(key, UNSET)}")
-    if not changed:
-        print("no drift: the app's preferences match the baseline")
-    return int(bool(changed))
-
-
 def background_hex(theme: dict) -> str:
     c = theme["palette"]["background"]
     return "#%02x%02x%02x" % tuple(round(c[k] * 255) for k in ("red", "green", "blue"))
@@ -151,71 +101,143 @@ def file_background(path: Path) -> str:
     raise SystemExit(f"{path}: no `background =` line")
 
 
-def find_theme(file: str, background: str) -> dict | None:
-    """An imported theme that came from themes/<file> and has the file's current background."""
-    return next(
-        (
-            t
-            for t in custom_themes()
-            if t.get("source", {}).get("ghosttyFile", {}).get("fileName") == file
-            and background_hex(t) == background
-        ),
-        None,
-    )
+def decode(codec: str | None, raw, prefs: dict, strict: bool):
+    """A preference's value in the units settings.toml uses (see rex-settings.toml). `strict`
+    also tells a theme whose file has since changed colours from one that is current."""
+    if codec == "percent":
+        return round(raw * 100)
+    if codec == "camel":
+        return re.sub("[A-Z]", lambda m: "_" + m.group().lower(), raw)
+    if codec == "theme":
+        theme = next((t for t in custom_themes(prefs) if t["id"] == raw), {})
+        name = theme.get("source", {}).get("ghosttyFile", {}).get("fileName", raw)
+        if strict and theme and (THEMES / name).exists() and background_hex(theme) != file_background(THEMES / name):
+            return f"{name} (older colours)"
+        return name
+    return raw
+
+
+def differences(file: dict, strict: bool) -> list[tuple[str, object, object]]:
+    """(setting, file's value, app's value) wherever the two disagree. The app's value is None
+    when it cannot be read: no mapping, or a preference the app never wrote (Rex's default)."""
+    prefs, rows = rexlib.read_prefs(), []
+    for path, want in file.items():
+        m = MAPPING.get(path)
+        have = decode(m.get("codec"), prefs[m["pref"]], prefs, strict) if m and m["pref"] in prefs else None
+        if have != want:
+            rows.append((path, want, have))
+    return rows
+
+
+def show(rows: list[tuple[str, object, object]]) -> None:
+    for path, before, after in rows:
+        print(f"{path}: {'?' if before is None else json.dumps(before)} -> {json.dumps(after)}")
+
+
+def write_changes(changes: dict[str, object]) -> None:
+    """Sets each `table.key` that is already in settings.toml, keeping what trails the value."""
+    lines, table = SETTINGS.read_text().splitlines(), ""
+    for i, line in enumerate(lines):
+        if m := re.match(r"\[(.+)\]", line):
+            table = m[1]
+        elif (m := re.match(r'\s*([\w-]+)\s*=\s*("[^"]*"|[^\s#]+)', line)) and f"{table}.{m[1]}" in changes:
+            lines[i] = line[: m.start(2)] + json.dumps(changes[f"{table}.{m[1]}"]) + line[m.end(2) :]
+    SETTINGS.write_text("\n".join(lines) + "\n")
 
 
 def ensure_theme(file: str) -> str:
     """The app's id for themes/<file>, importing the file first when it is not there."""
     background = file_background(THEMES / file)
-    if theme := find_theme(file, background):
+
+    def find() -> dict | None:
+        return next(
+            (
+                t
+                for t in custom_themes()
+                if t.get("source", {}).get("ghosttyFile", {}).get("fileName") == file
+                and background_hex(t) == background
+            ),
+            None,
+        )
+
+    if theme := find():
         return theme["id"]
     ok, err = rexlib.rex_do("client.theme.import", path=THEMES / file)
     if not ok:
         raise SystemExit(f"importing {file} failed: {err}")
     for _ in range(10):  # the preferences lag the import by a moment
         time.sleep(0.3)
-        if theme := find_theme(file, background):
+        if theme := find():
             print(f"imported theme {file} as {theme['name']}")
             return theme["id"]
     raise SystemExit(f"imported {file} but the app's preferences do not list it")
 
 
-def actions() -> list[tuple[str, object]]:
-    """(action, value) for each setting in settings.toml."""
-    with SETTINGS.open("rb") as f:
-        return [(f"client.setting.{path}", value) for path, value in flatten(tomllib.load(f))]
+def apply_table(settings: list[tuple[str, object]]) -> list[tuple[str, str]]:
+    """Runs one table's (setting, value) in order and returns the failures as (setting, error)."""
+    results = [(path, *rexlib.rex_do(f"client.setting.{path}", value=value)) for path, value in settings]
+    return [(path, err) for path, ok, err in results if not ok]
 
 
-def main(command: str) -> int:
-    if command == "drift":
-        return drift()
-    if command == "snapshot":
-        save_baseline(prefs_snapshot())
-        print(f"baseline saved to {BASELINE}")
+def apply(file: dict, yes: bool, dry_run: bool) -> int:
+    rows = differences(file, strict=True)
+    show([(path, have, want) for path, want, have in rows])
+    if not rows:
+        print("up to date")
         return 0
-    if command == "plan":
-        for action, value in actions():
-            print(f"{action} value={str(value).lower()}")
-        return 0
+    if dry_run:
+        return 1
+    # Overwriting a value the app has is the one thing here that cannot be undone, and a Settings
+    # window tweak looks the same as a file edit that was not applied yet, so ask.
+    if not yes and any(have is not None for _, _, have in rows):
+        answer = input("Overwrite the app with the file? [y/N/p to pull instead] ").lower() if sys.stdin.isatty() else ""
+        if answer == "p":
+            return pull(file, yes=True, dry_run=False)
+        if answer != "y":
+            return 1
     if not rexlib.server_up():
         print("Rex's server is not running", file=sys.stderr)
         return 1
-    failed = []
-    for action, value in actions():
-        shown = str(value).lower()
-        # A palette given as a themes/ file is imported if needed and sent as the app's theme id.
-        if action.endswith(".palette") and isinstance(value, str) and value.endswith(".conf"):
-            value = ensure_theme(value)
-        ok, err = rexlib.rex_do(action, value=value)
-        print(f"{'ok  ' if ok else 'FAIL'} {action} = {shown}" + ("" if ok else f"  ({err})"))
-        if not ok:
-            failed.append(action)
-    if not failed:
-        save_baseline(settled_snapshot())
-    return int(bool(failed))
+    # Imports go first, before any setting runs, because they read the app's preferences.
+    changed = {path.rsplit(".", 1)[0] for path, _, _ in rows}
+    tables: dict[str, list] = {}
+    for path, want in file.items():
+        table = path.rsplit(".", 1)[0]
+        if table in changed:
+            sent = ensure_theme(want) if path.endswith(".palette") and str(want).endswith(".conf") else want
+            tables.setdefault(table, []).append((path, sent))
+    with ThreadPoolExecutor(max_workers=len(tables)) as pool:
+        failures = [f for batch in pool.map(apply_table, tables.values()) for f in batch]
+    for path, err in failures:
+        print(f"FAIL {path}  ({err})")
+    if not failures:
+        print("applied")
+    return int(bool(failures))
+
+
+def pull(file: dict, yes: bool, dry_run: bool) -> int:
+    rows = [(path, want, have) for path, want, have in differences(file, strict=False) if have is not None]
+    show(rows)
+    if not rows:
+        print("up to date")
+        return 0
+    if dry_run or not (yes or sys.stdin.isatty() and input("Write these? [y/N] ").lower() == "y"):
+        return 1
+    write_changes({path: have for path, _, have in rows})
+    print(f"updated {SETTINGS}")
+    return 0
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("apply", "plan", "drift", "snapshot"):
-        sys.exit(__doc__)
-    sys.exit(main(sys.argv[1]))
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("command", choices=("apply", "pull"))
+    parser.add_argument("--dry-run", action="store_true", help="only list what differs")
+    parser.add_argument("--yes", action="store_true", help="write without asking")
+    args = parser.parse_args()
+    with SETTINGS.open("rb") as f:
+        settings = dict(flatten(tomllib.load(f)))
+    if args.command == "apply":
+        sys.exit(apply(settings, args.yes, args.dry_run))
+    sys.exit(pull(settings, args.yes, args.dry_run))
