@@ -1,8 +1,15 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  // Every machine starts on the Studio's model, so a new session never loads a model into a laptop's
+  // RAM unasked. A laptop's own oMLX.app models (profiles/laptop) stay selectable but are not the default.
+  "model": "mac-studio/Qwen4-35B-A3B-oQ4e-mtp",
+  // Compact late: the Studio window is 524288 tokens (maxContext in ~/dev/infra/hosts/radus-mac-studio.toml),
+  // and one compaction is a full-window summary, minutes of prefill at the Studio's ~480 tok/s. A 10% buffer
+  // leaves ~52k tokens free before it starts. Global, so it also sets the headroom for a laptop's own models.
+  "compaction": { "buffer": "10%" },
   // The Studio's providers come from plugins/infra-inference.ts, which reads
   // ~/.config/infra/endpoints.json (`llmctl clients` generates it from ~/dev/infra/hosts/*.toml).
-  // A laptop's own oMLX.app provider and default model: profiles/laptop/.config/opencode/opencode.json.
+  // A laptop's own oMLX.app provider: profiles/laptop/.config/opencode/opencode.json.
   // Subagents below run on the Studio ($0 tokens) and stay local; they escalate to nothing.
   // Frontier escalation (frontier_* tools wrapping the agy/claude/codex CLIs through a read-only
   // bridge) was removed 2026-12-10, pending a better design: revert dotfiles 4c5bd5f (this file,

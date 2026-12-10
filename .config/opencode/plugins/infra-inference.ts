@@ -25,7 +25,6 @@ type Endpoint = {
   maxOutput: number
   model: ModelSpec
   models?: ModelSpec[]
-  own?: boolean
   reasoningField?: string // the response field the server streams its reasoning in
 }
 
@@ -93,11 +92,5 @@ export default Plugin.define({
         })
       }
     })
-
-    // Start on this machine's own model.
-    const own = resolved.find(({ ep }) => ep.own)
-    if (own) {
-      await ctx.model.transform((editor) => editor.default.set(own.key, own.ep.model.name))
-    }
   },
 })
