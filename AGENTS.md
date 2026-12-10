@@ -31,7 +31,9 @@ and multiplexer configs follow the shared bindings in [KEYS.md](KEYS.md); keep i
 
 `dotup` (`dot update --skip-pull`) relinks after an add, rename or delete. A plain `dot update`
 pulls every environment first and skips a repo with uncommitted edits; `--dry` never pulls and
-needs `-v` to list the links that already exist. Each `.local/bin` script opens with a docstring
+needs `-v` to list the links that already exist. To bring an existing `~/` path under management, run
+`dot_adopt.py <path>` (`-n` for a dry run, `--env private-dots` for the private repo): it moves the path into the
+repo, relinks and stages it. Each `.local/bin` script opens with a docstring
 that says what it does and why, and takes `--help`, so read those rather than a list here.
 
 `dot` is `~/dev/dotfiler/bin/dot`; the tests for it are `uv run --with pytest pytest`
