@@ -53,6 +53,19 @@ rex.action{
   name = "zoom_pane_server",
   title = "Zoom Pane (Server)",
   run = function(ctx)
+    -- A window with one pane has nothing to zoom to, so the key does nothing there. Counts the
+    -- panes of the active window across its layers, floating ones included.
+    local view, verr = rex.session.view{ session_id = ctx.session_id }
+    if verr then error(verr) end
+    for _, window in ipairs(view.windows) do
+      if window.window_id == view.active_window_id then
+        local panes = 0
+        for _, layer in ipairs(window.layers) do
+          panes = panes + #(layer.blocks or {})
+        end
+        if panes < 2 then return end
+      end
+    end
     local _, err = rex.session.zoom_block{ session_id = ctx.session_id }
     if err then error(err) end
   end,
