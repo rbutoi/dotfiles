@@ -36,6 +36,12 @@ rex.bind("ctrl+j>k", "client.tab.close")
 -- panes
 both("f", "pane.focus_next")
 both("b", "pane.focus_previous")
+-- TO REPORT UPSTREAM (Rex has no public tracker; use the Discord, whose invite is a signup form at
+-- https://www.superlogical.com/rex/docs/community/discord, or email hello@superlogical.com):
+--  - Holding cmd+] / cmd+[ repeats pane.focus_next / pane.focus_previous with no way to turn that
+--    off in rex.bind, and a config action cannot wrap them: client.perform from a key press is
+--    never answered by the app, so it times out (10 s by default, which freezes typing).
+--  - A block method's arguments passed flat, such as `unwrap` to `format`, are dropped without an error.
 rex.bind("ctrl+j>\\", "pane.split", { direction = "right" })
 rex.bind("ctrl+j>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>shift+-", "pane.split", { direction = "down" })
@@ -83,28 +89,19 @@ rex.unbind("cmd+d")
 -- terminal: those actions ignore the pane they are aimed at and always act on the focused one.
 local size_setting = "client.setting.terminal.typography.size"
 -- The helpers in scripts/ are uv scripts. Rex's own environment has no uv on its PATH, so
--- they run through mise's uv shim by path, both here and where Rex starts display-font below.
+-- they run through mise's uv shim by path.
 local home = os.getenv("HOME") or ""
-local scripts = home .. "/.config/rex/scripts/"
 local function uv_script(name, command)
-  return { home .. "/.local/share/mise/shims/uv", "run", "--script", scripts .. name, command }
-end
-local function display_font(command) return uv_script("display-font", command) end
--- Runs a helper to completion and logs what it printed if it failed.
-local function run_helper(label, argv)
-  local res, err = rex.exec(argv)
-  if err then error(err) end
-  if res.code ~= 0 then rex.log("warn", label .. ": " .. (res.stdout or "") .. (res.stderr or "failed")) end
+  return { home .. "/.local/share/mise/shims/uv", "run", "--script", home .. "/.config/rex/scripts/" .. name, command }
 end
 rex.bind("cmd+=", size_setting, { increase = 1 })
 rex.bind("cmd+shift+=", size_setting, { increase = 1 }) -- the "+" spelling of cmd+=
 rex.bind("cmd+-", size_setting, { decrease = 1 })
-rex.action{
-  name = "font_default",
-  title = "Reset Text Size to the Display's Default",
-  run = function() run_helper("font_default", display_font("once")) end,
-}
-rex.bind("cmd+0", "font_default")
+-- cmd+0 sets the home monitor's size natively (display-font.toml has the sizes per display). The
+-- setting's own reset goes to the app default of 12, and a process or a call back into the app per
+-- press stalls typing (see AGENTS.md). The laptop panel's 15 is set by display-font when the display
+-- changes, so there cmd+0 gives 14 until it is bound per display.
+rex.bind("cmd+0", size_setting, { value = 14 })
 
 rex.bind("cmd+alt+=", "client.font.increase")
 rex.bind("cmd+alt+-", "client.font.decrease")
@@ -114,7 +111,7 @@ rex.bind("cmd+alt+0", "client.font.reset")
 -- display information of its own. Rex starts it here, detached because Rex would stop it
 -- when the load ends, and it ends itself when the server's socket goes; a copy that is
 -- already running makes a new one exit, so a reload leaves exactly one.
-rex.exec.start(display_font("run"), { detach = true })
+rex.exec.start(uv_script("display-font", "run"), { detach = true })
 
 -- The app's Settings (interface style, tabs, themes) live in settings.toml; this applies them
 -- from the command palette. Not bound to a key: it is for a new machine or after the app's
@@ -122,7 +119,11 @@ rex.exec.start(display_font("run"), { detach = true })
 rex.action{
   name = "apply_settings",
   title = "Apply Settings from settings.toml",
-  run = function() run_helper("apply_settings", uv_script("rex-settings", "apply")) end,
+  run = function()
+    local res, err = rex.exec(uv_script("rex-settings", "apply"))
+    if err then error(err) end
+    if res.code ~= 0 then rex.log("warn", "apply_settings: " .. (res.stdout or "") .. (res.stderr or "failed")) end
+  end,
 }
 
 -- sessions: prefix s cycles the sidebar, so with two it flips between them; prefix w (or

@@ -118,6 +118,27 @@ and `.config/bash/bashrc.legacy.bash`; port wanted bits to fish rather than rest
 `functions/<name>.fish` for one autoloaded function per file (with `--description`),
 `conf.d/` for early setup. Committed scripts with a bash/sh shebang stay POSIX/bash.
 
+**Rex (`.config/rex/`): a key press must not wait on anything, and test without disturbing the user.**
+A config action runs in the Rex server while the app waits for its answer to the key press. So a
+key-bound action must not start a process (`uv` or Python per press lags) and must not call back into
+the app with `client.perform`: the app does not answer until the key press is finished, so the call
+times out (measured: every press hit a 300 ms cap) and with the default 10 s it freezes keyboard input.
+Bind the app's own action with `rex.bind` (it takes args, such as `{ reset = true }`) instead.
+`rex.call` to the server API is safe, and a block's own methods (`format`, `write`) go through
+`block.method` with their arguments under `args`. `rex do` cannot show either problem, because there
+the caller is the CLI and not the app; only a real key press can, so test one on a throwaway key with a
+short `timeout_ms`. The Rex server's own PATH is only `/usr/bin:/bin:/usr/sbin:/sbin`, so anything
+`rex.exec` starts finds `rex` and `uv` by path.
+The user is usually working in Rex while you change it, so keep the disturbance down:
+- Test in a throwaway session (`rex new scratch-test -- script`), never by splitting, typing into or
+  closing the user's panes, and `rex kill` it afterwards. A script run inside that pane gets its own
+  `REX_BLOCK`, so `rex do ACTION` there acts on the scratch pane. `rex do` cannot stand in for a key
+  press when the action needs the app client (`ctx.client_id` is then the CLI's own).
+- A setting action given no `value` cycles or toggles it, so probing one changes the app; pass the value
+  you mean. Don't edit the app's own files (`Shortcuts/shortcuts.json`, the prefs plist) by hand.
+- Reload with `rex config reload`, and look at `rex keymap` before and after a binding change.
+- Say when a change needs the user to press a key or look at the window, since you cannot.
+
 **Local inference infrastructure lives in `~/dev/infra`.**
 That repo owns the Nix / Home Manager + `uv` + MLX / oMLX / BaseRT (`superfluid`) server stack,
 per-host services, and `llmctl`. A host's URL, model and context window are written once, in its
