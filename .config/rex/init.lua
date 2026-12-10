@@ -158,7 +158,8 @@ rex.action{
     end
   end,
 }
-both("s", "session_next")
+-- Plain s only: prefix ctrl+s is pane_small, as in tmux.
+rex.bind("ctrl+j>s", "session_next")
 rex.bind("ctrl+j>w", "session.switch")
 
 -- ctrl+shift+N moves the focused pane into tab N.
@@ -197,6 +198,19 @@ for i = 1, 9 do
   rex.bind("ctrl+shift+" .. i, "move_pane_to_tab", { index = i })
 end
 
+-- The tiled layer of the session view that holds the block.
+local function tiled_layer_of(view, block_id)
+  for _, win in ipairs(view.windows) do
+    for _, layer in ipairs(win.layers) do
+      if layer.kind == "tiled" then
+        for _, b in ipairs(layer.blocks) do
+          if b.block_id == block_id then return layer end
+        end
+      end
+    end
+  end
+end
+
 -- Even layouts, side by side or stacked (prefix alt+1 / alt+2). Rex has no
 -- preset layouts, and pane.balance keeps the current nesting, so every tiled block is
 -- first chained beside its predecessor into a single row or column. The chain nests to
@@ -206,20 +220,10 @@ local function even_layout(direction)
   return function(ctx)
     local view, err = rex.session.view{ session_id = ctx.session_id }
     if not view then error(err) end
-    local ids
-    for _, win in ipairs(view.windows) do
-      for _, layer in ipairs(win.layers) do
-        if layer.kind == "tiled" then
-          local found, list = false, {}
-          for _, b in ipairs(layer.blocks) do
-            list[#list + 1] = b.block_id
-            if b.block_id == ctx.block_id then found = true end
-          end
-          if found then ids = list end
-        end
-      end
-    end
-    if not ids then return end
+    local layer = tiled_layer_of(view, ctx.block_id)
+    if not layer then return end
+    local ids = {}
+    for i, b in ipairs(layer.blocks) do ids[i] = b.block_id end
     for i = 2, #ids do
       local _, merr = rex.session.move_block{
         session_id = ctx.session_id,
@@ -245,6 +249,58 @@ rex.action{ name = "even_horizontal", title = "Even Layout, Side by Side", run =
 rex.action{ name = "even_vertical", title = "Even Layout, Stacked", run = even_layout("vertical") }
 rex.bind("ctrl+j>alt+1", "even_horizontal")
 rex.bind("ctrl+j>alt+2", "even_vertical")
+
+-- prefix ctrl+s: make the pane a few rows high, to park a status or log pane out of the way
+-- (tmux's `resize-pane -y 6`). Rex can only move a border to a ratio of its split, so the
+-- pane's share is scaled by wanted rows / current rows (block `size`). The border moved is
+-- the nearest vertical split above the pane, so a pane in a row with others shrinks with
+-- them, and a pane in no vertical split is left alone. The window's other borders cost a
+-- row or so each, so the result can be a row off.
+local small_rows = 6
+-- The splits from the layout's root down to the block, each with the side the block is on.
+local function path_to(node, block_id, path)
+  if not node.split then return node.block_id == block_id and path or nil end
+  local step = { node = node, in_before = true }
+  path[#path + 1] = step
+  if path_to(node.split.before, block_id, path) then return path end
+  step.in_before = false
+  if path_to(node.split.after, block_id, path) then return path end
+  path[#path] = nil
+end
+local function first_block(node)
+  while node.split do node = node.split.before end
+  return node.block_id
+end
+rex.action{
+  name = "pane_small",
+  title = "Shrink Pane to a Few Rows",
+  run = function(ctx)
+    local view, err = rex.session.view{ session_id = ctx.session_id }
+    if not view then error(err) end
+    local layer = tiled_layer_of(view, ctx.block_id)
+    if not layer then return end
+    local path = path_to(layer.layout, ctx.block_id, {})
+    local step
+    for i = #path, 1, -1 do
+      if path[i].node.split.direction == "vertical" then step = path[i]; break end
+    end
+    if not step then return end
+    local split = step.node.split
+    local size, serr = block_method(ctx, "size", {})
+    if not size then error(serr) end
+    local share = step.in_before and split.ratio or 1 - split.ratio -- the pane's side now
+    local want = math.min(math.max(share * small_rows / size.rows, 0.02), 0.98)
+    local _, rerr = rex.session.resize_pane{
+      session_id = ctx.session_id,
+      direction = "vertical",
+      before_block_id = first_block(split.before),
+      after_block_id = first_block(split.after),
+      ratio = step.in_before and want or 1 - want,
+    }
+    if rerr then error(rerr) end
+  end,
+}
+rex.bind("ctrl+j>ctrl+s", "pane_small")
 
 -- copy mode: prefix space or [, or Rex's shift+cmd+c
 both("space", "pane.copy_mode.enter")
