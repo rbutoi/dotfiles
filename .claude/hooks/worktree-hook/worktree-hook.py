@@ -735,6 +735,35 @@ def prune(args):
             print("  kept %s: %s" % (name, e))
 
 
+def session_isolated_to(path):
+    """Whether the Claude Code session running this is isolated to the workspace at `path`.
+
+    Claude Code appends a `worktree-state` record to the session's transcript whenever the session
+    enters a worktree (`worktreeSession.worktreePath`) and a null one when it leaves, so the last one
+    is the answer. The transcript is `<config dir>/projects/*/<CLAUDE_CODE_SESSION_ID>.jsonl`, found
+    by session id because its folder is named after wherever the session started. Nothing in the
+    session's environment says it: the id is the only handle, and outside a session there is none.
+    Unreadable or unrecognised means no, so this can never stop a landing."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        return False
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    state = None
+    try:
+        found = os.path.join(glob.escape(config), "projects", "*", glob.escape(sid) + ".jsonl")
+        for transcript in glob.glob(found):
+            with open(transcript, errors="replace") as f:
+                for line in f:
+                    if '"worktree-state"' in line:
+                        record = json.loads(line)
+                        if record.get("type") == "worktree-state":
+                            state = record.get("worktreeSession")
+        bound = state["worktreePath"] if state else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return bool(bound) and os.path.realpath(bound) == os.path.realpath(path)
+
+
 def land(args):
     """Fold a workspace's work into `default` and remove the workspace: the end of being parallel.
 
@@ -810,6 +839,12 @@ def land(args):
             die("landing '%s' conflicts with the uncommitted changes in default; commit them in default "
                 "and rebase them over the landing, or rebase the workspace onto them, then land again" % name)
     # Only once the landing has held: a refused or undone one keeps the workspace, and its server.
+    if session_isolated_to(path):
+        # The harness keeps an isolated session bound to the directory it was isolated to, so after
+        # this its every Bash call is refused as running in the shared checkout; only file tools stay.
+        warn("this Claude Code session is isolated to workspace '%s'; removing it now means every Bash "
+             "command in this session is refused from here on (only file tools and SendMessage keep "
+             "working). Finish your shell work first, or land from another session." % name)
     stop_dev_servers(path)
     forget_and_discard(main, name, path)
     print("landed %d commit%s from '%s' on default; removed %s" % (

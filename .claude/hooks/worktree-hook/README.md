@@ -167,7 +167,9 @@ over the landing, or rebase the workspace onto them. Both are for whoever ran `l
 
 Unlike `prune`, it does not refuse a workspace that something is running in. Landing is deliberate and
 usually run from inside the workspace being removed, so the shell's own directory is gone afterwards;
-it prints where `default` is.
+it prints where `default` is. A Claude Code session isolated to the workspace being removed is warned
+first (read from the `worktree-state` record in its transcript, via `CLAUDE_CODE_SESSION_ID`), because
+the harness keeps it bound to the deleted directory and refuses every Bash call it makes afterwards.
 
 **It stops the workspace's dev servers first, without asking.** A server is a package manager running
 its `dev` script (`pnpm dev`, `npm run dev`, `yarn dev`, `bun run dev`) whose working directory is

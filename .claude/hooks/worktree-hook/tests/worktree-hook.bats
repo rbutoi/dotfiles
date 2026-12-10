@@ -1016,6 +1016,68 @@ time.sleep(1); os.rename(sys.argv[3], sys.argv[2])' "$lock" "$index" "$BATS_TEST
   assert_not_stale "$ws"
 }
 
+# session_log <session id> <worktree path or "null">...: the transcript Claude Code keeps for a
+# session, with one `worktree-state` record per argument, oldest first, in a fake config dir.
+session_log() {
+  local sid=$1 f="$home/.claude/projects/-some-folder/$1.jsonl" w
+  mkdir -p "${f%/*}"
+  printf '{"type":"user","message":"hi"}\n' >"$f"
+  shift
+  for w in "$@"; do
+    if [ "$w" = null ]; then
+      printf '{"type":"worktree-state","worktreeSession":null,"sessionId":"%s"}\n' "$sid" >>"$f"
+    else
+      printf '{"type":"worktree-state","worktreeSession":{"worktreePath":"%s","hookBased":true},"sessionId":"%s"}\n' "$w" "$sid" >>"$f"
+    fi
+  done
+}
+
+@test "land: warns a Claude session isolated to the workspace that it loses its shell, and still lands" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  session_log sess-1 "$ws"
+  export CLAUDE_CODE_SESSION_ID=sess-1
+  run land_in "$ws"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"isolated to workspace 'feat'"* ]]
+  [[ "$output" == *"Finish your shell work first"* ]]
+  [ ! -d "$ws" ]
+  [ -f "$repo/w1.txt" ]
+}
+
+@test "land: no warning outside a Claude session, though a transcript for the workspace exists" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  session_log sess-2 "$ws"
+  unset CLAUDE_CODE_SESSION_ID
+  run land_in "$ws"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"isolated to workspace"* ]]
+  [ ! -d "$ws" ]
+}
+
+@test "land: no warning when the session has left its worktree since" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  session_log sess-3 "$ws" null
+  export CLAUDE_CODE_SESSION_ID=sess-3
+  run land_in "$ws"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"isolated to workspace"* ]]
+}
+
+@test "land: no warning when the session is isolated to a different workspace" {
+  repo=$(new_repo)
+  ws=$(new_ws "$repo" feat 1)
+  other=$(new_ws "$repo" other 1)
+  session_log sess-4 "$other"
+  export CLAUDE_CODE_SESSION_ID=sess-4
+  run land_in "$ws"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"isolated to workspace"* ]]
+  [ -d "$other" ]
+}
+
 @test "land: refuses default, an unknown workspace and a stray flag" {
   repo=$(new_repo)
   run land_in "$repo"
