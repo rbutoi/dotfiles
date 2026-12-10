@@ -26,7 +26,7 @@ binding changes.
 | `"` | move the pane to a new tab |
 | `s` | previous session, or the next one (Rex steps over its quick terminal) |
 | `w` | session picker |
-| `ctrl+s` | make the pane 6 rows high, to park a status pane |
+| `ctrl+s` | make the pane a few rows high, to park a status pane |
 | `d` | detach |
 | `space`, `ctrl+space`, `[` | copy mode |
 | `]`, `ctrl+]` | paste |
