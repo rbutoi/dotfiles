@@ -20,12 +20,16 @@ scheme = "dark"
 [interface.tabs]
 color = "active_tabs"
 
-# The focused pane gets an accent outline at 80% strength. Dimming the unfocused panes as well was
-# too dark, so their opacity stays at Rex's default.
+# The focused pane gets an accent outline, at the opacity set below.
 [interface.active_panes]
 active_border = true
 active_border_color = "accent"
 active_border_opacity = 80
+
+# Unfocused panes' text is set below, which tells them apart from the focused pane. Their
+# background stays at the default, because dimming it as well was too dark.
+[interface.inactive_panes]
+content_opacity = 60
 
 # A `palette` ending in .conf is a file in themes/, imported on apply (see rex-settings).
 # Ghostty's default colours, which the other terminals here use. The extended palette derives
