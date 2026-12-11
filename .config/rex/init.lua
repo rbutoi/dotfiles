@@ -47,30 +47,8 @@ rex.bind("ctrl+j>-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>shift+-", "pane.split", { direction = "down" })
 rex.bind("ctrl+j>x", "pane.close")
 both("z", "pane.zoom")
--- cmd+shift+enter is the shipped Restore Pane shortcut (View > Pane), a zoom toggle. This action zooms on
--- the server, where scripts/zoom-tab-marker.lua can see the zoom and mark the tab.
-rex.action{
-  name = "zoom_pane_server",
-  title = "Zoom Pane (Server)",
-  run = function(ctx)
-    -- A window with one pane has nothing to zoom to, so the key does nothing there, unless it is
-    -- already zoomed (the other panes closed meanwhile) and needs the toggle to get out. Panes are
-    -- counted across the active window's layers, floating ones included.
-    local view, verr = rex.session.view{ session_id = ctx.session_id }
-    if verr then error(verr) end
-    for _, window in ipairs(view.windows) do
-      if window.window_id == view.active_window_id then
-        local panes = 0
-        for _, layer in ipairs(window.layers) do panes = panes + #(layer.blocks or {}) end
-        local zoomed = window.zoomed_block_id ~= nil or window.tiled_zoomed_block_id ~= nil
-        if panes < 2 and not zoomed then return end
-      end
-    end
-    local _, err = rex.session.zoom_block{ session_id = ctx.session_id }
-    if err then error(err) end
-  end,
-}
-rex.bind("cmd+shift+enter", "zoom_pane_server")
+-- A [Z] in the tab of a zoomed pane (zoom-marker/README.md).
+require("zoom-marker").setup{ enabled = true }
 -- One key for a scratch terminal over the layout, like Zellij's ToggleFloatingPanes:
 -- with no floating pane in the active tab it opens one, otherwise it hides or restores
 -- it. Neither built-in is a toggle alone: pane.new_floating always makes another pane,
