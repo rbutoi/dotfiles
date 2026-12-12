@@ -9,9 +9,15 @@ display-font: give Rex a text size per display.
 WHY
   Rex has one text size, and nothing in Rex says which display its window is on: the app
   client reports no screen, and no action or event mentions one. macOS has no per-display
-  font setting either, so a size that suits the laptop panel is wrong on an external
+  font setting either, so a size that suits the laptop panel need not suit an external
   monitor. This helper asks macOS where Rex's frontmost window is and sets the size that
-  display.toml maps that display to.
+  display-font.toml maps that display to.
+
+  Font points are physical, so one size is the same apparent size on every display: when the
+  mapping names one for all of them, this changes nothing on a display switch and Rex's
+  Settings alone would do. It is kept because a second monitor may want its own size, and
+  because it puts a size you may have stepped by hand (cmd+=) back after a switch. appearance.lua
+  turns it on with one line, and `enabled = false` there turns it off again.
 
 WHAT IT DOES
   It looks up the display under the centre of Rex's frontmost window (Quartz window list,
@@ -19,24 +25,25 @@ WHAT IT DOES
   Settings > Terminal > Typography > Font size with
   `rex do client.setting.terminal.typography.size value=N`. That setting is the default
   every pane starts from. `once` does that by hand, for the display Rex is on now.
-  A display with no entry is left alone. Editing the mapping applies it within a poll.
+  Editing the mapping applies it within a poll.
 
   Rex has one default size for all its windows, so with windows on two displays the size
   follows the frontmost one. Two identical monitors share a name and so a size.
 
-  Rex owns its life. init.lua starts `run` when the config loads, and `run` exits when
+  Rex owns its life. appearance.lua starts `run` when the config loads, and `run` exits when
   Rex's server socket goes away, so nothing outlives Rex and no launchd job is needed. Rex
   does not stop a command it started detached, and every config load starts one, so `run`
   takes a lock on this file and a second copy exits at once. It polls every POLL seconds,
   which is one Quartz call.
 
 MAPPING
-  display-font.toml next to this file (or $REX_DISPLAY_FONT). Keys are macOS display names,
-  which `display-font once` prints for the display Rex is on.
+  display-font.toml next to this file (or $REX_DISPLAY_FONT). `size` applies to any display
+  and `[sizes]` overrides it for macOS display names, which `display-font once` prints for
+  the display Rex is on. A display with no size at all is left alone.
 
 USAGE
   display-font once        apply the mapping now, and say which display and size
-  display-font run         the loop init.lua starts
+  display-font run         the loop appearance.lua starts
 
 ENVIRONMENT
   REX_BIN             the rex CLI (default: `rex` on PATH, else the app's own copy; see rexlib.py)
@@ -56,6 +63,7 @@ from AppKit import NSScreen
 import rexlib
 
 POLL = 2
+RETRIES = 3  # failed applies before a state counts as done; see run()
 HERE = Path(__file__).resolve().parent
 MAPPING = Path(os.environ.get("REX_DISPLAY_FONT", HERE / "display-font.toml"))
 
@@ -88,19 +96,23 @@ def rex_display() -> str | None:
     return None
 
 
-def sizes() -> dict[str, float]:
+def mapping() -> tuple[float | None, dict[str, float]]:
+    """The size for any display, and the per-display overrides."""
     with MAPPING.open("rb") as f:
-        return tomllib.load(f).get("sizes", {})
+        data = tomllib.load(f)
+    return data.get("size"), data.get("sizes", {})
 
 
-def reconcile(name: str | None) -> str:
+def reconcile(name: str | None) -> tuple[bool, str]:
+    """Set the size for a display. The flag says whether there is nothing left to retry."""
     if name is None:
-        return "no Rex window on screen"
-    size = sizes().get(name)
+        return True, "no Rex window on screen"
+    default, overrides = mapping()
+    size = overrides.get(name, default)
     if size is None:
-        return f"{name}: no entry in {MAPPING.name}, size left alone"
+        return True, f"{name}: no size in {MAPPING.name}, left alone"
     ok, _ = rexlib.rex_do("client.setting.terminal.typography.size", value=size)
-    return f"{name}: size {size}" + ("" if ok else " (rex do failed)")
+    return ok, f"{name}: size {size}" + ("" if ok else " (rex do failed)")
 
 
 def run() -> None:
@@ -110,15 +122,25 @@ def run() -> None:
     except BlockingIOError:
         return
     last: tuple[str | None, float] | None = None
+    said: str | None = None
+    failures = 0
     while rexlib.server_up():
         state = (rex_display(), MAPPING.stat().st_mtime)
+        # A failed apply does not count as done, or the switch it belonged to is missed for
+        # good; RETRIES bounds that, per state, so a size the app never takes is not retried
+        # forever and a later display change still gets its own attempts.
         if state != last:
-            print(reconcile(state[0]), flush=True)
-            last = state
+            ok, message = reconcile(state[0])
+            if message != said:
+                print(message, flush=True)
+                said = message
+            failures = 0 if ok else failures + 1
+            if ok or failures == RETRIES:
+                last, failures = state, 0
         time.sleep(POLL)
 
 
-COMMANDS = {"once": lambda: print(reconcile(rex_display())), "run": run}
+COMMANDS = {"once": lambda: print(reconcile(rex_display())[1]), "run": run}
 
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:

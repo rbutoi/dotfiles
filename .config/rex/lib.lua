@@ -34,8 +34,12 @@ end
 
 -- The helpers in scripts/ are uv scripts. Rex's own environment has no uv on its PATH, so
 -- they run through mise's uv shim by path.
+function M.script(name)
+  return M.home .. "/.config/rex/scripts/" .. name
+end
+
 function M.uv_script(name, command)
-  return { M.home .. "/.local/share/mise/shims/uv", "run", "--script", M.home .. "/.config/rex/scripts/" .. name, command }
+  return { M.home .. "/.local/share/mise/shims/uv", "run", "--script", M.script(name), command }
 end
 
 -- The tiled layer of the session view that holds the block.

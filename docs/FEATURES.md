@@ -80,7 +80,7 @@ why a newline in the prompt is `alt+enter` there.
 
 | Capability | Rex | kitty | Zellij | tmux | Ghostty |
 | --- | --- | --- | --- | --- | --- |
-| Text size per display (`display-font`) | ✓ | – | – | – | – |
+| Text size across displays (`display-font`) | ✓ | – | – | – | – |
 | Sessions restored after a restart | ✓ | ~ | ✓ | ✓ | in |
 | Resume Claude Code sessions after a restart | ✓ | – | ✓ | ✓ | in |
 
@@ -101,14 +101,17 @@ why a newline in the prompt is `alt+enter` there.
   default in kitty. Whether it actually arrives at Claude Code through each of Rex, tmux
   and Zellij needs the kitty keyboard protocol with Super passed through, and is untested.
 - **Text size, `cmd+=` / `cmd+-` / `cmd+0`**: in Rex they step the default size every pane starts
-  from, so the whole terminal zooms at once, and `cmd+0` puts back the size mapped to the current
-  display (see below). The `cmd+alt` keys are Rex's own font actions, which act on the focused pane.
-  kitty binds `cmd+=` and `cmd+-` only (no reset). Ghostty's are its own defaults, not set
-  here. Zellij and tmux have none: a multiplexer inside a terminal uses the terminal's.
-- **Per-display text size**: macOS has no per-display font setting and Rex exposes no display
-  information, so `.config/rex/scripts/display-font` reads the display from macOS and sets Rex's
-  default size from `.config/rex/scripts/display-font.toml`. Rex starts it from `init.lua` and it ends
-  with Rex's server, so no launchd job is involved. It is Rex only by design.
+  from, so the whole terminal zooms at once, and `cmd+0` puts back the size in
+  `display-font.toml` (see below). The `cmd+alt` keys are Rex's own font actions, which act on the
+  focused pane. kitty binds `cmd+=` and `cmd+-` only (no reset). Ghostty's are its own defaults,
+  not set here. Zellij and tmux have none: a multiplexer inside a terminal uses the terminal's.
+- **Text size across displays**: font points are physical, so one size looks the same on any
+  display, and `display-font.toml` gives one for all of them. macOS has no per-display font setting
+  and Rex exposes no display information, so `.config/rex/scripts/display-font` sets that size again
+  when the display Rex's window is on changes, undoing a size stepped by hand. One line in
+  `.config/rex/appearance.lua` turns it on or off, and a `[sizes]` entry in the toml gives one
+  display a size of its own. It ends with Rex's server, so no launchd job is involved. It is Rex
+  only by design.
 - **Sessions restored**: Rex through its resume rules (`claude` is a built-in rule), Zellij
   through its built-in resurrection, tmux through plugins. kitty only builds sessions from
   session files.
