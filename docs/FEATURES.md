@@ -17,6 +17,11 @@ Columns: **Rex**, **kitty**, **Zellij** (the same bindings in `zellij terminal`,
 terminal built around Zellij), **tmux**, **Ghostty** (a plain terminal, so a multiplexer
 runs inside it).
 
+The coding agent's keys in [KEYS.md](KEYS.md#coding-agents) are not a terminal capability,
+so there is no row for them: OpenCode gets them from the environment fish exports, and
+they work in every terminal above. Inside a multiplexer `ctrl+j` is the prefix, which is
+why a newline in the prompt is `alt+enter` there.
+
 ## Prefix: ctrl+j
 
 | Key | Does | Rex | kitty | Zellij | tmux | Ghostty |

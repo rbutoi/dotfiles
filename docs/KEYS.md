@@ -3,7 +3,7 @@
 The bindings every multiplexer here follows, by hand (see
 [PHILOSOPHY.md](PHILOSOPHY.md) for why they are not generated). Which terminals follow
 each row, and where one differs, is in [FEATURES.md](FEATURES.md); update both when a
-binding changes.
+binding changes. The coding agent's own keys are a section of their own at the end.
 
 ## Prefix: ctrl+j
 
@@ -68,3 +68,33 @@ either way the keys above work in it:
 
 In each, both Option keys are Alt, and the look is the same: Ubuntu Mono 15, 0.9 opacity
 with blur.
+
+## Coding agents
+
+The same habit in the agent TUI: readline in the prompt, and no bare `ctrl` letter opening
+a menu. OpenCode reads these from `.config/opencode/cli-overrides.json`, which fish layers over
+the app's own `cli.json` with `OPENCODE_CLI_CONFIG_CONTENT` (`cli.json` is rewritten by the
+app, so a tracked copy there does not stay live — see `AGENTS.md`).
+
+| Key | Does |
+| --- | --- |
+| `ctrl+p` / `ctrl+n` | previous / next prompt from history; inside a multiline draft they move the cursor first |
+| `alt+x` | command palette (OpenCode ships it on `ctrl+p`, the key above) |
+| `alt+o` | recent sessions and projects (shipped on `ctrl+o`) |
+| `ctrl+o` | cycle transcript verbosity, standing in for Claude Code's transcript view |
+| `ctrl+g` | open the draft in `$EDITOR` |
+| `ctrl+s` / `alt+s` | stash the draft / bring it back |
+| `alt+p` | model list |
+| `alt+t` | show or hide thinking blocks |
+| `ctrl+_` | undo an input edit, besides `ctrl+-` |
+| `ctrl+r` | nothing: OpenCode has no history search, so rename is unbound rather than left on a readline key |
+
+Left at OpenCode's defaults because they already match Claude Code: `ctrl+a`, `ctrl+e`,
+`ctrl+b`, `ctrl+f`, `ctrl+k`, `ctrl+u`, `ctrl+w`, `alt+b`, `alt+f`, `alt+d`, `ctrl+d`,
+`esc` (interrupt) and `shift+tab` (next agent). `ctrl+p` / `ctrl+n` also keep working in
+dialogs and autocomplete.
+
+`ctrl+j` is a newline in Claude Code but the multiplexer's prefix here, so a newline in
+the prompt is `alt+enter` (or `shift+enter`). Claude Code's `ctrl+y` (paste what you
+killed), `ctrl+t` (to-do list) and `ctrl+l` (redraw) have no OpenCode action: `ctrl+t`
+keeps cycling model variants, and the other two do nothing.
