@@ -1,0 +1,45 @@
+#!/bin/sh
+# Vendor the pinned upstream code-simplification skill into the OpenCode config
+# tree. Run it by hand when the pin changes and on a new machine; never from a
+# session.
+#
+# The artifact is generated, not committed: this script, the commit pin, and the
+# content hash are the record. Bump UPSTREAM_SHA and SKILL_SHA together. A hash
+# mismatch at the pinned commit means the file changed underneath the pin.
+set -eu
+
+UPSTREAM_REPO="addyosmani/agent-skills"
+UPSTREAM_SHA="f1f6fbf3981076da73455bf3b754f5864208a93d"
+SKILL_SHA="e13b433345e6bf425c3625442ac1b3507b371c18d7ea3e3db822da7a7f742a29"
+DEST="${HOME}/.config/opencode/generated/skills/code-simplification"
+BASE="https://raw.githubusercontent.com/${UPSTREAM_REPO}/${UPSTREAM_SHA}"
+UPSTREAM_SHORT=$(printf '%.7s' "$UPSTREAM_SHA")
+
+case "${1:-}" in
+  -h|--help)
+    printf 'simplify-sync: vendor %s@%s into %s\n' "$UPSTREAM_REPO" "$UPSTREAM_SHORT" "$DEST"
+    exit 0
+    ;;
+esac
+
+if [ -f "$DEST/SKILL.md" ] && [ -f "$DEST/LICENSE" ] &&
+   [ "$(shasum -a 256 "$DEST/SKILL.md" | awk '{print $1}')" = "$SKILL_SHA" ]; then
+  printf 'simplify-sync: current (%s@%s)\n' "$UPSTREAM_REPO" "$UPSTREAM_SHORT"
+  exit 0
+fi
+
+tmp=$(mktemp "${TMPDIR:-/tmp}/simplify-sync.XXXXXX")
+trap 'rm -f "$tmp"' EXIT INT TERM
+
+curl -fsSL "$BASE/skills/code-simplification/SKILL.md" -o "$tmp"
+got=$(shasum -a 256 "$tmp" | awk '{print $1}')
+if [ "$got" != "$SKILL_SHA" ]; then
+  printf 'simplify-sync: hash mismatch\n  want %s\n  got  %s\n' "$SKILL_SHA" "$got" >&2
+  exit 1
+fi
+
+mkdir -p "$DEST"
+mv "$tmp" "$DEST/SKILL.md"
+chmod 644 "$DEST/SKILL.md"
+curl -fsSL "$BASE/LICENSE" -o "$DEST/LICENSE"
+printf 'simplify-sync: vendored %s@%s\n' "$UPSTREAM_REPO" "$UPSTREAM_SHORT"

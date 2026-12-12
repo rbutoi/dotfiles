@@ -16,6 +16,9 @@
 # nested .md files (.config/rectangle-pro/cheatsheet.md) still link.
 /[^/]*\.md
 
+# Generated at config build time; the live copy lives in $HOME, not the repo.
+/\.config/opencode/generated
+
 # macOS system file
 \.DS_Store
 

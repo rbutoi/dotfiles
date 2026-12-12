@@ -1,6 +1,10 @@
 # https://github.com/xenodium/agent-shell
 .agent-shell/
 
+# Generated at config build time by .config/opencode/scripts/simplify-sync.
+# The live copy lives in $HOME; nothing generated here is ever committed.
+.config/opencode/generated/
+
 # Claude Code creates a git worktree per isolated session here; each is a full checkout
 # with its own branch, never content of this repo.
 .claude/worktrees/
