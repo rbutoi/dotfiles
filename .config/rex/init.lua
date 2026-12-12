@@ -179,41 +179,72 @@ rex.action{
 rex.bind("ctrl+j>s", "session_next")
 rex.bind("ctrl+j>w", "session.switch")
 
--- ctrl+shift+N moves the focused pane into tab N.
+-- Move the focused pane into the tab at position `index` (1-based, in the session's
+-- tab order), joining beside a pane already there. Does nothing if that tab doesn't
+-- exist or the pane is already in it.
+local function move_pane_to_index(ctx, index)
+  local view, err = rex.session.view{ session_id = ctx.session_id }
+  if not view then error(err) end
+  local target = view.windows[index]
+  if not target then return end
+  for _, layer in ipairs(target.layers) do
+    for _, b in ipairs(layer.blocks) do
+      if b.block_id == ctx.block_id then return end -- already in that tab
+    end
+  end
+  local anchor = target.focused_block_id
+  if not anchor then
+    local layer = target.layers[1]
+    anchor = layer and layer.blocks[1] and layer.blocks[1].block_id
+  end
+  if not anchor then error("tab " .. index .. " has no pane to join") end
+  local _, merr = rex.session.move_block{
+    session_id = ctx.session_id,
+    block_id = ctx.block_id,
+    anchor_block_id = anchor,
+  }
+  if merr then error(merr) end
+end
+
+-- prefix shift+N moves the focused pane into tab N, as in tmux.
 rex.action{
   name = "move_pane_to_tab",
   title = "Move Pane to Tab N",
   args = { index = "integer" },
-  run = function(ctx, args)
-    local view, err = rex.session.view{ session_id = ctx.session_id }
-    if not view then error(err) end
-    local target = view.windows[args.index]
-    if not target then
-      rex.client.queue("pane.move_to_new_tab", {})
-      return
-    end
-    for _, layer in ipairs(target.layers) do
-      for _, b in ipairs(layer.blocks) do
-        if b.block_id == ctx.block_id then return end -- already in that tab
-      end
-    end
-    local anchor = target.focused_block_id
-    if not anchor then
-      local layer = target.layers[1]
-      anchor = layer and layer.blocks[1] and layer.blocks[1].block_id
-    end
-    if not anchor then error("tab " .. args.index .. " has no pane to join") end
-    local _, merr = rex.session.move_block{
-      session_id = ctx.session_id,
-      block_id = ctx.block_id,
-      anchor_block_id = anchor,
-    }
-    if merr then error(merr) end
-  end,
+  run = function(ctx, args) move_pane_to_index(ctx, args.index) end,
 }
 for i = 1, 9 do
-  rex.bind("ctrl+shift+" .. i, "move_pane_to_tab", { index = i })
+  rex.bind("ctrl+j>shift+" .. i, "move_pane_to_tab", { index = i })
 end
+
+-- prefix shift+n / shift+p move the pane to the next / previous tab, wrapping at the
+-- ends, so it works without knowing a tab number. Steps from the active tab, which is
+-- the one holding the focused pane. A single-tab session does nothing.
+local function tab_step(ctx, step)
+  local view, err = rex.session.view{ session_id = ctx.session_id }
+  if not view then error(err) end
+  local count = #view.windows
+  if count < 2 then return end
+  local current = 1
+  for i, w in ipairs(view.windows) do
+    if w.window_id == view.active_window_id then current = i end
+  end
+  local target = current + step
+  if target > count then target = 1 elseif target < 1 then target = count end
+  move_pane_to_index(ctx, target)
+end
+rex.action{
+  name = "move_pane_to_next_tab",
+  title = "Move Pane to Next Tab",
+  run = function(ctx) tab_step(ctx, 1) end,
+}
+rex.action{
+  name = "move_pane_to_previous_tab",
+  title = "Move Pane to Previous Tab",
+  run = function(ctx) tab_step(ctx, -1) end,
+}
+rex.bind("ctrl+j>shift+n", "move_pane_to_next_tab")
+rex.bind("ctrl+j>shift+p", "move_pane_to_previous_tab")
 
 -- The tiled layer of the session view that holds the block.
 local function tiled_layer_of(view, block_id)

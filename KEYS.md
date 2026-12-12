@@ -24,6 +24,8 @@ binding changes.
 | `x` | close pane |
 | `m` | floating terminal: open one, then hide or restore it |
 | `"` | move the pane to a new tab |
+| `shift+1`–`9` | move the pane to tab N |
+| `shift+n` / `shift+p` | move the pane to the next / previous tab, wrapping at the ends |
 | `s` | previous session, or the next one (Rex steps over its quick terminal) |
 | `w` | session picker |
 | `ctrl+s` | make the pane a few rows high, to park a status pane |
@@ -42,7 +44,6 @@ binding changes.
 | Key | Does |
 | --- | --- |
 | `ctrl+shift+arrows` | resize pane |
-| `ctrl+shift+1`–`9` | move the pane to tab N |
 | `` ctrl+` `` | quick terminal: a terminal over any app, shown or hidden from anywhere (Rex's own global key; the `~` key, without shift) |
 | `cmd+d` | reaches the program: Claude Code's push-to-talk, hold to dictate; it never sends, Enter does (`voice.autoSubmit` is false) |
 | `cmd+=` / `cmd+-` / `cmd+0` | text size of the whole terminal: bigger, smaller, back to the default |

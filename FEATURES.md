@@ -36,6 +36,8 @@ runs inside it).
 | `x` | close pane | ✓ | ✓ | ✓ | ~ | in |
 | `m` | floating terminal: open, hide, restore | ✓ | – | – | – | in |
 | `"` | move pane to a new tab | ✓ | ✓ | ✓ | ✓ | in |
+| `shift+1`–`9` | move pane to tab N | ✓ | – | – | ✓ | in |
+| `shift+n` / `shift+p` | move pane to the next / previous tab | ✓ | – | – | – | – |
 | `s` | previous session, else next | ✓ | ✓ | ✓ | ✓ | in |
 | `w` | session picker | ✓ | ✓ | ✓ | ✓ | in |
 | `ctrl+s` | make the pane a few rows high | ✓ | – | – | ✓ | in |
@@ -52,7 +54,6 @@ runs inside it).
 | Key | Does | Rex | kitty | Zellij | tmux | Ghostty |
 | --- | --- | --- | --- | --- | --- | --- |
 | `ctrl+shift+arrows` | resize pane | ✓ | ✓ | ✓ | ✓ | in |
-| `ctrl+shift+1`–`9` | move pane to tab N | ✓ | – | – | ~ | in |
 | `` ctrl+` `` | quick terminal over any app, from anywhere | ✓ | – | – | – | – |
 | `cmd+d` | reaches the program (push-to-talk) | ? | ? | ? | ? | ? |
 | `cmd+=` / `cmd+-` / `cmd+0` | text size of the whole terminal, bigger / smaller / default | ✓ | ~ | in | in | ✓ |
@@ -85,7 +86,6 @@ runs inside it).
 - **tmux `m`**: toggles mouse mode, not a floating terminal, so the same keys do different
   things there. kitty and Zellij leave `m` unbound.
 - **tmux `k`, `x`**: ask before closing. **`_`** also gives the new pane all the height.
-  **`ctrl+shift+1`–`9`**: moves the pane with the prefix and `shift+N` instead.
 - **kitty copy mode**: `space`, `[` open the scrollback in Emacs, so the copy-mode keys there
   are Emacs's own, not bound by kitty.
 - **Zellij copy mode**: scroll mode only scrolls and searches. Selecting is by mouse, and `e`
