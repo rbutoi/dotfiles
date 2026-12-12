@@ -38,7 +38,7 @@ reproduce every feature up front is never finished, and rots before it is used.
 
 Independence is not an excuse for a pile of half-configs. An alternative is checked and
 committed like anything else, and a retired tool is left dormant rather than
-half-maintained (see "Live vs. dormant" in [AGENTS.md](AGENTS.md)).
+half-maintained (see "Live vs. dormant" in [AGENTS.md](../AGENTS.md)).
 
 ## Own the thin layer, not the stack
 
@@ -63,6 +63,6 @@ switching provider means editing a value, not rewriting a workflow.
 ## Plain text, with the reasons
 
 Every setting lives in a text file in git, with comments that say why it is set (see
-"Comments carry the reasoning" in [AGENTS.md](AGENTS.md)). Moving to a new tool then means
+"Comments carry the reasoning" in [AGENTS.md](../AGENTS.md)). Moving to a new tool then means
 reading the reasons and carrying over the ones that still apply, instead of
 reverse-engineering a config file.

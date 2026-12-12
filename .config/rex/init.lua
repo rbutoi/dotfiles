@@ -1,4 +1,4 @@
--- Rex config: Rex's defaults plus the shared bindings in KEYS.md.
+-- Rex config: Rex's defaults plus the shared bindings in docs/KEYS.md.
 
 -- prefix: ctrl+j; pressed twice it sends a literal ctrl+j
 rex.bind("ctrl+j>ctrl+j", "pane.send_key", { key = "ctrl+j" })

@@ -1,4 +1,4 @@
-[PHILOSOPHY.md](PHILOSOPHY.md) explains what these dotfiles are aiming for.
+[docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) explains what these dotfiles are aiming for.
 
 ### Install
 

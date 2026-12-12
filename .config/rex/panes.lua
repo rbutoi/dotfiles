@@ -54,5 +54,5 @@ for key, direction in pairs{ left = "left", down = "down", up = "up", right = "r
 end
 rex.bind("resize/=", "pane.balance")
 rex.bind("resize/ctrl+g", "client.mode.exit")
--- cmd+d (Split Right by default) reaches the program instead; see KEYS.md.
+-- cmd+d (Split Right by default) reaches the program instead; see docs/KEYS.md.
 rex.unbind("cmd+d")

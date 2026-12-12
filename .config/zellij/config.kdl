@@ -1,4 +1,4 @@
-// Zellij config: the shared bindings in KEYS.md, plus resurrection, and nothing else yet.
+// Zellij config: the shared bindings in docs/KEYS.md, plus resurrection, and nothing else yet.
 //
 // Shape: Zellij starts in "locked" mode, where every key goes to the program in the pane,
 // and the Ctrl j prefix is the only key it takes. The prefix enters the mode Zellij

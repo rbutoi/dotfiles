@@ -24,8 +24,8 @@ deleting* files needs a relink (`dotup`).
 Current daily driver is macOS with fish; a large part of the tree is dormant Linux-era
 config (see below).
 
-Read [PHILOSOPHY.md](PHILOSOPHY.md) before adopting, replacing or porting a tool. Terminal
-and multiplexer configs follow the shared bindings in [KEYS.md](KEYS.md); keep it in step.
+Read [docs/PHILOSOPHY.md](docs/PHILOSOPHY.md) before adopting, replacing or porting a tool. Terminal
+and multiplexer configs follow the shared bindings in [docs/KEYS.md](docs/KEYS.md); keep it in step.
 
 ## Commands
 
