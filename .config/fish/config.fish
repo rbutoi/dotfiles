@@ -21,6 +21,30 @@ contains -- '' $MANPATH; or set -gax MANPATH '' # empty entry = splice in the de
 
 set -gx RIPGREP_CONFIG_PATH ~/.config/ripgreprc
 
+# OpenCode CLI settings the app must not own, layered over the app-written
+# cli.json. OpenCode rewrites ~/.config/opencode/cli.json through a temp file and
+# a rename, so a link there becomes a regular file the first time a setting
+# changes in the TUI (measured 2026-12; upstream anomalyco/opencode#45067, its fix
+# PR still open). That file is therefore app state and stays untracked, and the
+# keys that belong in git -- the keybinds and the plugin list, neither of which
+# the settings screen writes -- live in cli-overrides.json.
+# OPENCODE_CLI_CONFIG_CONTENT merges it over cli.json: objects merge, arrays and
+# scalars replace, and the environment wins while set, so a key the settings
+# screen owns must not go in there or its TUI change would never take effect.
+# Set before the interactive check below, so a TUI started from a script sees it
+# too; only fish-launched shells get it, and the desktop app has no keybinds of
+# its own.
+#
+# The bindings are Claude Code's: ctrl+p/ctrl+n walk history (which is why the
+# palette moved to alt+x, M-x style), ctrl+o cycles transcript verbosity, ctrl+g
+# opens the editor, ctrl+s stashes and alt+s pops. Rename is unbound rather than
+# left on ctrl+r, because a key this shell has muscle memory for should not
+# rename a session by accident.
+set -l opencode_cli_overrides ~/.config/opencode/cli-overrides.json
+if test -f $opencode_cli_overrides
+    set -gx OPENCODE_CLI_CONFIG_CONTENT (cat $opencode_cli_overrides | string collect)
+end
+
 # pure options. Global, not universal: pure stores its defaults as universal
 # variables, which a plain `set` would overwrite in fish_variables instead of keeping
 # the choice here. Above the interactive check because fish-async-prompt renders the

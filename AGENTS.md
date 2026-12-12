@@ -145,6 +145,16 @@ multiple dotfiler environments (`dotfiles`, `profiles/*`, `private-dots`, `priva
 Don't "fix" this into a directory symlink — that's what the `mkdir -p` loop in `bin/dot-bootstrap`
 exists to prevent.
 
+One of them is rewritten rather than appended to: `.config/opencode/cli.json` goes out through a
+temp file and a rename, so a link placed there is replaced by a regular file the first time a
+setting changes in the TUI, and the repo copy silently stops being live (anomalyco/opencode#45067).
+That file is app state and is not tracked. The keys OpenCode must not own — the keybinds and the
+local plugin list, neither of which the settings screen writes — live in
+`.config/opencode/cli-overrides.json`, and fish layers them over whatever `cli.json` holds with
+`OPENCODE_CLI_CONFIG_CONTENT` (`.config/fish/config.fish`). The environment wins while it is set and
+arrays replace rather than merge, so only keys the settings screen does not write belong there;
+every other CLI setting stays app-owned in `cli.json`.
+
 **Machine/role overlays live under `profiles/`** (ignored at the base repo root via `/profiles` in
 `.dotignore`) and are enabled per host in `~/dev/private-dots/machines/<machine>.toml`:
 `profiles/workstation` holds desktop/heavy CLI tools in `.config/mise/conf.d/workstation.toml`,
