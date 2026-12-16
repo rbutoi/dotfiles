@@ -47,7 +47,11 @@ binding changes. The coding agent's own keys are a section of their own at the e
 | `` ctrl+` `` | quick terminal: a terminal over any app, shown or hidden from anywhere (Rex's own global key; the `~` key, without shift) |
 | `cmd+d` | reaches the program: Claude Code's push-to-talk, hold to dictate; it never sends, Enter does (`voice.autoSubmit` is false) |
 | `cmd+=` / `cmd+-` / `cmd+0` | text size of the whole terminal: bigger, smaller, back to the default |
+| `cmd+shift+=` / `cmd+shift+-` | text size of the whole terminal, in bigger steps |
 | `cmd+alt+=` / `cmd+alt+-` / `cmd+alt+0` | text size of the focused pane only |
+| `cmd+alt+shift+=` / `cmd+alt+shift+-` | text size of the focused pane only, in bigger steps |
+
+Holding any of the text-size keys repeats it at a steady pace.
 
 ## Copy mode: Emacs keys
 

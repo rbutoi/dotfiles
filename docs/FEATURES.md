@@ -62,7 +62,9 @@ why a newline in the prompt is `alt+enter` there.
 | `` ctrl+` `` | quick terminal over any app, from anywhere | ✓ | – | – | – | – |
 | `cmd+d` | reaches the program (push-to-talk) | ? | ? | ? | ? | ? |
 | `cmd+=` / `cmd+-` / `cmd+0` | text size of the whole terminal, bigger / smaller / default | ✓ | ~ | in | in | ✓ |
+| `cmd+shift+=` / `cmd+shift+-` | text size of the whole terminal, in bigger steps | ✓ | – | – | – | – |
 | `cmd+alt+=` / `cmd+alt+-` / `cmd+alt+0` | text size of the focused pane only | ✓ | – | in | in | – |
+| `cmd+alt+shift+=` / `cmd+alt+shift+-` | text size of the focused pane only, in bigger steps | ✓ | – | – | – | – |
 
 ## Copy mode: Emacs keys
 
@@ -102,9 +104,10 @@ why a newline in the prompt is `alt+enter` there.
   and Zellij needs the kitty keyboard protocol with Super passed through, and is untested.
 - **Text size, `cmd+=` / `cmd+-` / `cmd+0`**: in Rex they step the default size every pane starts
   from, so the whole terminal zooms at once, and `cmd+0` puts back the size in
-  `display-font.toml` (see below). The `cmd+alt` keys are Rex's own font actions, which act on the
-  focused pane. kitty binds `cmd+=` and `cmd+-` only (no reset). Ghostty's are its own defaults,
-  not set here. Zellij and tmux have none: a multiplexer inside a terminal uses the terminal's.
+  `display-font.toml` (see below). The `cmd+alt` keys act on the focused pane, and with shift both
+  take bigger steps; holding a text-size key repeats it at a steady pace. kitty binds `cmd+=` and
+  `cmd+-` only (no reset). Ghostty's are its own defaults, not set here. Zellij and tmux have none:
+  a multiplexer inside a terminal uses the terminal's.
 - **Text size across displays**: font points are physical, so one size looks the same on any
   display, and `display-font.toml` gives one for all of them. macOS has no per-display font setting
   and Rex exposes no display information, so `.config/rex/scripts/display-font` sets that size again
