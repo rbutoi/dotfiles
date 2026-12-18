@@ -52,7 +52,7 @@ why a newline in the prompt is `alt+enter` there.
 | `alt+1` / `alt+2` | even layouts | ✓ | ✓ | – | ✓ | in |
 | `alt+3` to `alt+7` | main-pane, tiled and mirrored main-pane layouts | ✓ | – | – | ✓ | in |
 | `r` | type and run the last `claude --resume` line | ✓ | – | – | ✓ | in |
-| `ctrl+h` | fzf link picker for the pane | ✓ | – | – | ✓ | in |
+| `ctrl+h` | link picker for the pane | ✓ | – | – | ✓ | in |
 
 ## Without the prefix
 

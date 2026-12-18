@@ -37,7 +37,7 @@ binding changes. The coding agent's own keys are a section of their own at the e
 | `alt+5` | tiled grid |
 | `alt+6` / `alt+7` | `alt+3` / `alt+4` with the main pane at the bottom / on the right |
 | `r` | type and run the last `claude --resume <id>` line from the pane's scrollback |
-| `ctrl+h` | pick a link from the pane with fzf and open it (Rex also has `u`; `U` opens the newest) |
+| `ctrl+h` | pick a link from the pane in Rex's picker and open it, including OSC 8 hyperlinks (Rex also has `u`; `U` opens the newest) |
 
 ## Without the prefix
 

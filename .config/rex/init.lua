@@ -12,6 +12,7 @@ require("sessions")
 require("layouts")
 require("copy-mode")
 require("integrations")
+require("links")
 
 local lib = require("lib")
 
