@@ -73,7 +73,7 @@ rex.bind("cmd+0", size_setting, { value = 14 })
 -- display-font sets the default size per display (display-font.toml), since Rex has no
 -- display information of its own. Both displays want one size today, so this is the line to
 -- turn off if the helper earns nothing; `enabled = false` also stops the loop it is running.
-require("display-font").setup{ enabled = true }
+require("display-font").setup{ enabled = false }
 
 -- The app's Settings (interface style, tabs, themes) live in settings.toml; this applies them
 -- from the command palette. Not bound to a key: it is for a new machine or after the app's
