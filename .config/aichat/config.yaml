@@ -4,7 +4,7 @@ model: mac-studio:Qwen4-35B-A3B-oQ4e-mtp
 clients:
 - type: openai-compatible
   name: local-mlx
-  api_base: http://127.0.0.1:8080/v1
+  api_base: http://127.0.0.1:18080/v1
   models:
   - name: mlx-community/gemma-4-26b-a4b-it-4bit
 - type: openai-compatible
