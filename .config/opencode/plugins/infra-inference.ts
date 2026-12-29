@@ -6,11 +6,13 @@
 // substitutes into JSON strings only. This stays a tracked file, and the generated data stays in
 // ~/.config/infra.
 //
-// Each endpoint lists URLs in preference order (LAN, then Tailscale). One of them is chosen when
-// opencode starts: the first to answer `GET /models`, with later URLs started 300 ms apart so a
-// healthy first URL wins without waiting on the rest. The race is the pi extension's, minus its
-// model list (~/.pi/agent/extensions/infra-inference.ts); keep the two alike. If none answers
-// (the host is off), the first URL is registered anyway and the failure shows when it is used.
+// Each endpoint lists URLs in this machine's route order, as `llmctl clients` writes them from
+// clients/*.toml `studioRoutes` (iroh-first on the work laptop, LAN-first where Tailscale is
+// allowed). One is chosen when opencode starts: the first to answer `GET /models`, with later URLs
+// started 300 ms apart so a healthy first URL wins without waiting on the rest. The race is the pi
+// extension's, minus its model list (~/.pi/agent/extensions/infra-inference.ts); keep the two
+// alike. If none answers (the host is off), the first URL is registered anyway and the failure
+// shows when it is used.
 import { Plugin, Provider, Model } from "@opencode/plugin"
 import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
