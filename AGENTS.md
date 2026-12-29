@@ -203,6 +203,13 @@ This covers edits made through a symlink as well. A session running in another r
 `~/.claude/...` or `~/.config/...` and land the edit here without ever loading this file, so commit
 it in this repo in the same session (`git -C ~/dev/dotfiles ...`).
 
+**Tidy the tail before it ships.** A commit is one coherent step, not one prompt: fold a later
+fix, rename or partial undo back into its feature commit, and drop a pair that adds and removes
+the same thing. Do it at a boundary, not mid-change. Propose the whole batch to the user first;
+then verify with `git diff <old> <new>` empty (plus any approved exception), keep a
+`backup/<branch>-before-tidy` branch at the old tip, and force-push your own branch with
+`--force-with-lease`. The full recipe and undo path are in [docs/HISTORY.md](docs/HISTORY.md).
+
 **Comments carry the reasoning.** Configs and the `.local/bin` scripts document *why* a
 choice was made — which upstream bug forced it, which obvious alternative was rejected and
 what broke (see `.config/git/config`'s notes on
